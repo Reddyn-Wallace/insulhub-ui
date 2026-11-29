@@ -22,6 +22,7 @@
     "/api/jobs/[id]/dead-followup/route",
     "/api/jobs/[id]/dead-followup/send/route",
     "/api/jobs/[id]/quote-history/route", "/api/jobs/[id]/quote-pdf/route",
+    "/api/jobs/quote-email/open/[token]/route",
     "/api/jobs/mutate/route",
     "/api/jobs/[id]/dead-date/check/route",
     "/jobs/campaigns/page",

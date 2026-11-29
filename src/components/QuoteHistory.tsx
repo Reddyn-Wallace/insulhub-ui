@@ -3,8 +3,10 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import BottomSheet from "@/components/BottomSheet";
+import EmailOpenBadge from "@/components/EmailOpenBadge";
+import { formatEmailOpenTime } from "@/lib/campaign-open-tracking";
 import QuoteSheetFields from "@/components/QuoteSheetFields";
-import { quoteHistoryDate, quoteMoney, type QuoteHistory as History } from "@/lib/quote-history/model";
+import { quoteHistoryDate, quoteMoney, type QuoteEmailOpenTracking, type QuoteEmailSends, type QuoteHistory as History } from "@/lib/quote-history/model";
 import type { QuoteVersion, QuoteVersionValues } from "@/lib/quote-history/versions";
 
 function versionValue(value: string | null | undefined) {
@@ -72,12 +74,92 @@ async function loadHistory<T>(jobId: string, query: string, signal: AbortSignal)
   return response.json();
 }
 
+function QuoteEmailStatus({ tracking }: { tracking: QuoteEmailOpenTracking }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <EmailOpenBadge status={tracking.count > 0 ? "opened" : "unopened"} openedLabel="Email opened" />
+      {tracking.lastOpenedAt && (
+        <time dateTime={tracking.lastOpenedAt}>Last opened {formatEmailOpenTime(tracking.lastOpenedAt)}</time>
+      )}
+    </div>
+  );
+}
+
+function QuoteEmailHistory({ jobId, dialogId, onClose }: { jobId: string; dialogId: string; onClose: () => void }) {
+  const [page, setPage] = useState<QuoteEmailSends | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const query = "?sends=1" + (cursor ? `&before=${encodeURIComponent(cursor)}` : "");
+    void loadHistory<QuoteEmailSends>(jobId, query, controller.signal)
+      .then(result => {
+        if (!result) throw new Error("Could not load quote email history.");
+        if (!controller.signal.aborted) {
+          setPage(previous => cursor && previous ? { ...result, sends: [...previous.sends, ...result.sends] } : result);
+        }
+      })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [jobId, cursor, retry]);
+
+  return (
+    <BottomSheet open onClose={onClose} title="Quote email history" id={dialogId}>
+      <ol className="divide-y divide-gray-100">
+        {page?.sends.map(send => (
+          <li key={send.id} className="space-y-1.5 py-3 text-sm text-gray-700">
+            <p className="font-semibold text-gray-900">
+              <time dateTime={send.at}>{quoteHistoryDate(send.at)}</time> · Version {send.revision}
+              {send.actor && ` · ${send.actor}`}
+            </p>
+            {send.openTracking ? (
+              <>
+                <QuoteEmailStatus tracking={send.openTracking} />
+                <p>{send.openTracking.count} {send.openTracking.count === 1 ? "open" : "opens"} recorded</p>
+                {send.opens.length > 0 && (
+                  <details className="text-xs">
+                    <summary className="cursor-pointer font-medium text-indigo-700">Open timestamps</summary>
+                    <ol className="mt-1 list-disc space-y-0.5 pl-5">
+                      {send.opens.map(at => <li key={at}><time dateTime={at}>{formatEmailOpenTime(at)}</time></li>)}
+                    </ol>
+                  </details>
+                )}
+              </>
+            ) : <p className="text-xs">Tracking unavailable for this send</p>}
+          </li>
+        ))}
+      </ol>
+      {loading && <p role="status" className="py-2 text-sm text-gray-600">Loading quote emails…</p>}
+      {failed && <p role="alert" className="py-2 text-sm text-red-700">Could not load quote emails.{" "}
+        <button type="button" className="font-semibold underline" onClick={() => {
+          setFailed(false);
+          setLoading(true);
+          setRetry(value => value + 1);
+        }}>Retry</button>
+      </p>}
+      {page?.next && !loading && !failed && (
+        <button type="button" className="py-2 text-sm font-semibold text-indigo-700 underline" onClick={() => {
+          setLoading(true);
+          setCursor(page.next);
+        }}>Load older sends</button>
+      )}
+    </BottomSheet>
+  );
+}
+
 export default function QuoteHistory({ jobId, refreshKey, legacySentAt, children }: {
   jobId: string; refreshKey: string; legacySentAt: string | null;
   children: (trigger: ReactNode, content: ReactNode) => ReactNode;
 }) {
   const panelId = useId();
+  const emailDialogId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const emailTriggerRef = useRef<HTMLButtonElement>(null);
+  const [emailHistoryOpen, setEmailHistoryOpen] = useState(false);
   const [history, setHistory] = useState<History | null>(null);
   const [selected, setSelected] = useState<number | "latest" | null>(null);
   const [version, setVersion] = useState<QuoteVersion | null>(null);
@@ -146,6 +228,15 @@ export default function QuoteHistory({ jobId, refreshKey, legacySentAt, children
         <div className="mb-3 text-xs text-gray-600">
           <p>Last send acknowledged {quoteHistoryDate(history.lastSend.at)}
             {history.lastSend.total !== null && ` · ${quoteMoney(history.lastSend.total)} incl. GST`}</p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            {history.lastSend.openTracking && <QuoteEmailStatus tracking={history.lastSend.openTracking} />}
+            <button ref={emailTriggerRef} type="button" aria-haspopup="dialog" aria-expanded={emailHistoryOpen}
+              aria-controls={emailHistoryOpen ? emailDialogId : undefined}
+              onClick={() => { setRefresh(value => value + 1); setEmailHistoryOpen(true); }}
+              className="font-medium text-indigo-700 underline underline-offset-4">
+              Quote email history
+            </button>
+          </div>
           {history.changedSinceSend && !history.pending && (
             <p className="mt-1 font-semibold text-amber-800">The saved quote changed since that send.</p>
           )}
@@ -154,6 +245,12 @@ export default function QuoteHistory({ jobId, refreshKey, legacySentAt, children
         <span className="mb-3 inline-block rounded bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700">
           Email log match {quoteHistoryDate(legacySentAt)}
         </span>
+      )}
+      {emailHistoryOpen && createPortal(
+        <QuoteEmailHistory jobId={jobId} dialogId={emailDialogId} onClose={() => {
+          setEmailHistoryOpen(false);
+          emailTriggerRef.current?.focus();
+        }} />, document.body,
       )}
       {open && createPortal(
         <BottomSheet open onClose={close} title="Quote versions" id={panelId}

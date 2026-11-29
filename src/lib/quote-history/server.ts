@@ -1,10 +1,10 @@
 import "server-only";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Pool, type PoolClient } from "pg";
 import { ControlError } from "@/lib/dead-followups/controls";
 import {
   QUOTE_HISTORY_FIELDS, quoteDiff, quoteTotal, record, revisionContent, snapshotQuote, type QuoteEvent,
-  type QuoteEventKind, type QuoteHistory, type QuoteSnapshot,
+  type QuoteEmailSends, type QuoteEventKind, type QuoteHistory, type QuoteSnapshot,
 } from "./model";
 
 import { quoteVersionValues, reconstructQuoteVersion, type QuoteVersion } from "./versions";
@@ -29,6 +29,7 @@ type Actor = { id: string; name: string };
 type JobRead = { snapshot: QuoteSnapshot | null; actor: Actor };
 type State = { revision: number; quote_fields: QuoteSnapshot | null; pending_at: Date | null; last_send_hash: string | null };
 type EventRow = { id: string; kind: QuoteEventKind; revision: number; occurred_at: Date; actor_name: string | null; total: string | null; changes: QuoteEvent["changes"] };
+type TrackedSendRow = EventRow & { likely_open_count: number | null; last_likely_open_at: Date | null };
 export type Confirmation = {
   snapshot: QuoteSnapshot | null;
   kind: "edit" | "send" | "accepted" | "files" | "pdf" | "external";
@@ -69,6 +70,13 @@ function event(row: EventRow): QuoteEvent {
   };
 }
 
+function openTracking(row: TrackedSendRow) {
+  return row.likely_open_count === null ? undefined : {
+    count: row.likely_open_count,
+    lastOpenedAt: row.last_likely_open_at?.toISOString() ?? null,
+  };
+}
+
 export class QuoteHistoryRepository {
   constructor(private readonly db: Pool) {}
 
@@ -101,11 +109,12 @@ export class QuoteHistoryRepository {
 
   private async append(client: PoolClient, id: string, revision: number, kind: QuoteEventKind,
     snapshot: QuoteSnapshot | null, changes: QuoteEvent["changes"], actor?: Actor) {
-    await client.query(
+    const { rows } = await client.query<{ id: string }>(
       `INSERT INTO crm_quote_history_events(job_id,revision,kind,actor_id,actor_name,total,changes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
       [id, revision, kind, actor?.id ?? null, actor?.name ?? null, quoteTotal(snapshot), JSON.stringify(changes)],
     );
+    return rows[0].id;
   }
 
   private async rememberVersion(client: PoolClient, id: string, revision: number, snapshot: QuoteSnapshot | null) {
@@ -119,7 +128,7 @@ export class QuoteHistoryRepository {
   }
 
   private async save(client: PoolClient, id: string, state: State, snapshot: QuoteSnapshot | null,
-    kind: QuoteEventKind, actor?: Actor) {
+    kind: QuoteEventKind, actor?: Actor, emailToken?: string) {
     const { changes, revised } = quoteDiff(state.quote_fields, snapshot);
     const revision = state.revision + Number(revised);
     const lastSendHash = kind === "send" ? revisionHash(snapshot) : state.last_send_hash;
@@ -135,7 +144,10 @@ export class QuoteHistoryRepository {
         await this.append(client, id, revision, editKind, snapshot, kind === "baseline" ? [] : changes, actor);
       }
       if (kind === "send" || (kind === "accepted" && (revised || !changes.length))) {
-        await this.append(client, id, revision, kind, snapshot, [], actor);
+        const eventId = await this.append(client, id, revision, kind, snapshot, [], actor);
+        if (kind === "send" && emailToken) {
+          await client.query("UPDATE crm_quote_email_tracking SET send_event_id=$2 WHERE token=$1", [emailToken, eventId]);
+        }
       }
       if (kind === "recovered" && !changes.length) {
         await this.append(client, id, revision, "unconfirmed", snapshot, []);
@@ -167,16 +179,48 @@ export class QuoteHistoryRepository {
         `SELECT * FROM crm_quote_history_events WHERE job_id=$1 AND ($2::bigint IS NULL OR id<$2)
          ORDER BY id DESC LIMIT 31`, [id, cursor],
       );
-      const send = await client.query<EventRow>(
-        "SELECT * FROM crm_quote_history_events WHERE job_id=$1 AND kind='send' ORDER BY id DESC LIMIT 1", [id],
+      const { rows: [send] } = await client.query<TrackedSendRow>(
+        `SELECT e.*, t.likely_open_count, t.last_likely_open_at FROM crm_quote_history_events e
+         LEFT JOIN crm_quote_email_tracking t ON t.send_event_id=e.id
+         WHERE e.job_id=$1 AND e.kind='send' ORDER BY e.id DESC LIMIT 1`, [id],
       );
-      const lastSend = send.rows[0] ? event(send.rows[0]) : null;
+      const lastSend = send ? { ...event(send), openTracking: openTracking(send) } : null;
       return {
         revision: state.revision, events: rows.slice(0, 30).map(event), next: rows.length > 30 ? rows[29].id : null,
         lastSend, changedSinceSend: !!lastSend && state.last_send_hash !== revisionHash(current.snapshot),
         pending: !!state.pending_at,
       };
     });
+  }
+
+  async emailSends(id: string, read: () => Promise<JobRead>, cursor: string | null): Promise<QuoteEmailSends> {
+    await read();
+    const { rows } = await this.db.query<TrackedSendRow & { opens: Date[] }>(
+      `SELECT e.id, e.revision, e.occurred_at, e.actor_name, t.likely_open_count, t.last_likely_open_at,
+         ARRAY(SELECT o.opened_at FROM crm_quote_email_opens o WHERE o.token=t.token ORDER BY o.opened_at DESC) AS opens
+       FROM crm_quote_history_events e LEFT JOIN crm_quote_email_tracking t ON t.send_event_id=e.id
+       WHERE e.job_id=$1 AND e.kind='send' AND ($2::bigint IS NULL OR e.id<$2)
+       ORDER BY e.id DESC LIMIT 16`, [id, cursor],
+    );
+    return {
+      sends: rows.slice(0, 15).map(row => ({
+        id: row.id, revision: row.revision, at: row.occurred_at.toISOString(), actor: row.actor_name,
+        openTracking: openTracking(row), opens: row.opens.map(at => at.toISOString()),
+      })),
+      next: rows.length > 15 ? rows[14].id : null,
+    };
+  }
+
+  async recordEmailOpen(token: string) {
+    await this.db.query(
+      `WITH recorded AS (
+         UPDATE crm_quote_email_tracking
+         SET likely_open_count=likely_open_count+1, last_likely_open_at=statement_timestamp()
+         WHERE token=$1 AND (last_likely_open_at IS NULL OR last_likely_open_at <= statement_timestamp() - interval '1 minute')
+         RETURNING token, last_likely_open_at
+       )
+       INSERT INTO crm_quote_email_opens(token, opened_at) SELECT token, last_likely_open_at FROM recorded`, [token],
+    );
   }
 
   async version(id: string, read: () => Promise<JobRead>, wanted: number | "latest"): Promise<QuoteVersion> {
@@ -216,8 +260,8 @@ export class QuoteHistoryRepository {
     });
   }
 
-  async capture<T>(id: string, read: () => Promise<JobRead>, dispatch: () => Promise<T>,
-    confirm: (result: T, before: QuoteSnapshot | null) => Promise<Confirmation | null>): Promise<T> {
+  async capture<T>(id: string, read: () => Promise<JobRead>, dispatch: (emailToken?: string) => Promise<T>,
+    confirm: (result: T, before: QuoteSnapshot | null) => Promise<Confirmation | null>, trackEmail = false): Promise<T> {
     return this.locked(id, async client => {
       const before = await read();
       const stored = await this.state(client, id);
@@ -227,12 +271,23 @@ export class QuoteHistoryRepository {
       const pending = await client.query<{ pending_at: Date }>(
         "UPDATE crm_quote_history_state SET pending_at=now() WHERE job_id=$1 RETURNING pending_at", [id],
       );
-      const result = await dispatch();
+      // The first image load can arrive before the mailer acknowledges the send.
+      let emailToken: string | undefined;
+      if (trackEmail) {
+        try {
+          const token = randomUUID();
+          await client.query("INSERT INTO crm_quote_email_tracking(token) VALUES ($1)", [token]);
+          emailToken = token;
+        } catch {
+          console.warn("Quote email open tracking could not be prepared.");
+        }
+      }
+      const result = await dispatch(emailToken);
       try {
         const confirmation = await confirm(result, before.snapshot);
         if (confirmation) {
           await this.save(client, id, { ...state, pending_at: pending.rows[0].pending_at },
-            confirmation.snapshot, confirmation.kind, confirmation.kind === "external" ? undefined : before.actor);
+            confirmation.snapshot, confirmation.kind, confirmation.kind === "external" ? undefined : before.actor, emailToken);
         }
       } catch {
         // Preserve the upstream result so a successful send is never retried due to overlay failure.

@@ -4,6 +4,7 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { POST as mutate } from "@/app/api/jobs/mutate/route";
 import { GET as history } from "@/app/api/jobs/[id]/quote-history/route";
+import { GET as openPixel, HEAD as headPixel } from "@/app/api/jobs/quote-email/open/[token]/route";
 import { POST as pdf } from "@/app/api/jobs/[id]/quote-pdf/route";
 import { ADD_FILES, REMOVE_FILE, UPDATE_JOB_QUOTE } from "@/lib/mutations";
 
@@ -32,6 +33,11 @@ describe.skipIf(!url)("quote history through the CRM routes and PostgreSQL", () 
   let loseResponse = false;
   let persistPdf = true;
   let blockUpdate: Promise<void> | undefined;
+  const sentPixels: string[] = [];
+  const pixel = (token: string, userAgent = "GoogleImageProxy") => openPixel(
+    new Request("https://tracking.example/image", { headers: { "user-agent": userAgent } }),
+    { params: Promise.resolve({ token }) },
+  );
   const provider = vi.fn(async (input: string, init?: RequestInit) => {
     if (input.startsWith("https://api.insulhub.nz/pdf/saveJobAndGetQuotePDF?")) {
       const variables = JSON.parse(new URL(input).searchParams.get("input") || "{}");
@@ -55,7 +61,19 @@ describe.skipIf(!url)("quote history through the CRM routes and PostgreSQL", () 
     }
     expect(query).toBe(UPDATE_JOB_QUOTE);
     writes++;
-    if (variables.emailQuoteToCustomer) sendRequests++;
+    if (variables.emailQuoteToCustomer) {
+      sendRequests++;
+      if (variables.quotePDFEmailBodyTemplate) {
+        const html = variables.quotePDFEmailBodyTemplate;
+        expect(html).toMatch(/^<p>Kia ora, your quote is attached\.<\/p>/);
+        const token = html.match(/https:\/\/tracking\.example\/api\/jobs\/quote-email\/open\/([a-f0-9-]+)/)?.[1];
+        if (!token) throw new Error("Tracking pixel is missing from the forwarded quote HTML");
+        sentPixels.push(token);
+        if (sentPixels.length === 1) {
+          await Promise.all([pixel(token), pixel(token), pixel(token, "Proofpoint scanner")]);
+        }
+      }
+    }
     await blockUpdate;
     job = { ...job, ...variables.input };
     if (loseResponse) throw new Error("Upstream reply lost");
@@ -76,9 +94,10 @@ describe.skipIf(!url)("quote history through the CRM routes and PostgreSQL", () 
     }
     await db.query(readFileSync("scripts/dead-followups-schema.sql", "utf8"));
     await db.query(readFileSync("scripts/dead-followups-date-schema.sql", "utf8"));
-    await db.query("TRUNCATE crm_quote_version_snapshots, crm_quote_history_events, crm_quote_history_state, dead_quote_date_events, dead_quote_dates");
+    await db.query("TRUNCATE crm_quote_email_opens, crm_quote_email_tracking, crm_quote_version_snapshots, crm_quote_history_events, crm_quote_history_state, dead_quote_date_events, dead_quote_dates");
     vi.stubEnv("DATABASE_URL", testUrl.href);
     vi.stubEnv("QUOTE_HISTORY_ENABLED", "true");
+    vi.stubEnv("CAMPAIGN_OPEN_TRACKING_ORIGIN", "https://tracking.example");
     vi.stubEnv("DEAD_QUOTE_FOLLOWUPS_ENABLED", "false");
     vi.stubEnv("DEAD_QUOTE_DATE_CAPTURE_ENABLED", "true");
     vi.stubGlobal("fetch", provider);
@@ -95,11 +114,12 @@ describe.skipIf(!url)("quote history through the CRM routes and PostgreSQL", () 
     expect(result.status).toBe(200);
     return result.json();
   };
-  const save = (quote = job.quote, options: { send?: boolean; stage?: string } = {}) =>
+  const save = (quote = job.quote, options: { send?: boolean; stage?: string; template?: string } = {}) =>
     mutate(makeRequest("/api/jobs/mutate", {
       query: UPDATE_JOB_QUOTE, variables: {
         input: { _id: id, stage: options.stage ?? job.stage, quote },
         emailQuoteToCustomer: !!options.send,
+        quotePDFEmailBodyTemplate: options.template,
       },
     }));
 
@@ -210,6 +230,40 @@ describe.skipIf(!url)("quote history through the CRM routes and PostgreSQL", () 
     expect(next.status).toBe(200);
     expect(second.events.length).toBeGreaterThan(2);
     expect(first.events.some((entry: { id: string }) => entry.id === second.events[0].id)).toBe(false);
+  });
+
+  it("tracks each quote email independently and only exposes its saved opens to authorised staff", async () => {
+    const template = "<p>Kia ora, your quote is attached.</p>";
+    expect((await save(job.quote, { send: true, template })).status).toBe(200);
+    const first = (await read()).lastSend;
+    expect(first.openTracking).toEqual({ count: 1, lastOpenedAt: expect.any(String) });
+    const [firstToken] = sentPixels;
+    expect(headPixel().headers.get("Content-Type")).toBe("image/gif");
+    expect((await pixel(firstToken)).headers.get("Content-Type")).toBe("image/gif");
+    expect((await read()).lastSend.openTracking.count).toBe(1);
+    await db.query("UPDATE crm_quote_email_opens SET opened_at=now()-interval '2 minutes' WHERE token=$1", [firstToken]);
+    await db.query("UPDATE crm_quote_email_tracking SET last_likely_open_at=now()-interval '2 minutes' WHERE token=$1", [firstToken]);
+    await pixel(firstToken);
+    expect((await save(job.quote, { send: true, template })).status).toBe(200);
+    expect(sentPixels[1]).not.toBe(firstToken);
+    expect((await read()).lastSend.openTracking).toEqual({ count: 0, lastOpenedAt: null });
+
+    const response = await history(makeRequest(`${path}/quote-history?sends=1`), context());
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    const result = await response.json();
+    expect(result.sends.slice(0, 3)).toMatchObject([
+      { openTracking: { count: 0, lastOpenedAt: null }, opens: [] },
+      { id: first.id, openTracking: { count: 2 }, opens: [expect.any(String), expect.any(String)] },
+      { opens: [] },
+    ]);
+    expect(result.sends[2].openTracking).toBeUndefined();
+    expect(result.sends[1].opens[0]).toBe(result.sends[1].openTracking.lastOpenedAt);
+    expect(Date.parse(result.sends[1].opens[0])).toBeGreaterThan(Date.parse(result.sends[1].opens[1]));
+    expect(JSON.stringify(result)).not.toContain(firstToken);
+    expect((await history(makeRequest(`/api/jobs/${inaccessibleId}/quote-history?sends=1`), context(inaccessibleId))).status).toBe(404);
+    const older = await history(makeRequest(`${path}/quote-history?sends=1&before=${first.id}`), context());
+    expect((await older.json()).sends.every((entry: { id: string }) => BigInt(entry.id) < BigInt(first.id))).toBe(true);
   });
 
   it("keeps the CRM available before the feature is enabled", async () => {

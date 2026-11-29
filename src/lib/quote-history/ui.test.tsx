@@ -100,3 +100,27 @@ it("uses the legacy email-log match when history is disabled", async () => {
   expect(await screen.findByText(/email log match/iu)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Quote versions" })).toBeNull();
 });
+
+
+it("shows the latest quote email status and keeps earlier sends and timestamps in email history", async () => {
+  const at = "2026-11-27T03:00:00Z";
+  const opened = { ...send, openTracking: { count: 1, lastOpenedAt: at }, opens: [at] };
+  const latest = { ...send, id: "3", openTracking: { count: 0, lastOpenedAt: null }, opens: [] };
+  const result: History = { revision: 1, events: [], lastSend: latest, changedSinceSend: false, next: null, pending: false };
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.includes("sends=1")) return Response.json({ sends: [latest, opened], next: null });
+    return Response.json(result);
+  }));
+  render(quoteCard());
+  expect((await screen.findByText("Likely unopened")).className).toContain("bg-orange-50");
+  expect(screen.queryByText("Email opened")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Quote email history" }));
+
+  const panel = within(screen.getByRole("dialog", { name: "Quote email history" }));
+  expect((await panel.findByText("Email opened")).className).toContain("bg-emerald-50");
+  expect(panel.getByText("1 open recorded")).toBeTruthy();
+  expect(panel.getByText("0 opens recorded")).toBeTruthy();
+  fireEvent.click(panel.getByText("Open timestamps"));
+  const timestamps = panel.getByText(/^Fri.*27 Nov 2026.*4:00/).closest("time");
+  expect(timestamps?.dateTime).toBe(at);
+});
