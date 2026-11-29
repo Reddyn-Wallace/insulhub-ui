@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { campaignOpenTrackingOrigin, emailOpenTrackingImage } from "@/lib/campaign-open-tracking-server";
 import { requireInsulhubAuth, tokenFromRequest } from "@/lib/insulhub-auth";
 import { isTrackedMutation } from "@/lib/dead-followups/dates";
 import { dateRepository, datesEnabled } from "@/lib/dead-followups/date-repository";
@@ -24,10 +25,22 @@ export async function POST(request: NextRequest) {
     if (!validQuoteJobId(id)) throw new ControlError("Invalid job update.");
     const token = tokenFromRequest(request);
 
-    const dispatch = async () => {
+    const template = payload.variables?.quotePDFEmailBodyTemplate;
+    const trackingOrigin = quoteOperation?.kind === "send" && typeof template === "string" && template.trim()
+      ? campaignOpenTrackingOrigin() : null;
+    const dispatch = async (emailToken?: string) => {
+      const body = emailToken && trackingOrigin
+        ? JSON.stringify({
+          ...payload,
+          variables: {
+            ...payload.variables,
+            quotePDFEmailBodyTemplate: template + emailOpenTrackingImage(new URL(`/api/jobs/quote-email/open/${emailToken}`, trackingOrigin)),
+          },
+        })
+        : raw;
       const response = await fetch("https://api.insulhub.nz/graphql", {
         method: "POST", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(30000),
-        headers: { "content-type": "application/json", "x-access-token": token }, body: raw,
+        headers: { "content-type": "application/json", "x-access-token": token }, body,
       });
       if (!response.ok) throw new ControlError("Job save could not be confirmed. Refresh before retrying.", 503);
       return response.json();
@@ -37,7 +50,8 @@ export async function POST(request: NextRequest) {
       if (!quoteOperation || !quoteHistoryEnabled()) return dispatch();
       const read = () => readQuoteHistoryJob(token, id);
       return quoteHistoryRepository().capture(id, read, dispatch,
-        (result, before) => confirmQuoteMutation(quoteOperation, result, before, async () => (await read()).snapshot));
+        (result, before) => confirmQuoteMutation(quoteOperation, result, before, async () => (await read()).snapshot),
+        !!trackingOrigin);
     };
 
     if (!trackedJobId || !datesEnabled()) return NextResponse.json(await write(), { headers });

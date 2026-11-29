@@ -3,9 +3,13 @@ type FieldValue = string | number | boolean | string[] | Extra[] | null;
 export type QuoteSnapshot = Record<string, FieldValue>;
 export type QuoteChange = { label: string; before: string; after: string };
 export type QuoteEventKind = "baseline" | "edit" | "status" | "accepted" | "send" | "pdf" | "files" | "external" | "recovered" | "unconfirmed";
+export type QuoteEmailOpenTracking = { count: number; lastOpenedAt: string | null };
+export type QuoteEmailSend = Pick<QuoteEvent, "id" | "revision" | "at" | "actor" | "openTracking"> & { opens: string[] };
+export type QuoteEmailSends = { sends: QuoteEmailSend[]; next: string | null };
 export type QuoteEvent = {
   id: string; kind: QuoteEventKind; revision: number; at: string;
   actor: string | null; total: number | null; changes: QuoteChange[];
+  openTracking?: QuoteEmailOpenTracking;
 };
 export type QuoteHistory = {
   revision: number; events: QuoteEvent[]; next: string | null;

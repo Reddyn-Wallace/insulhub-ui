@@ -27,4 +27,15 @@ CREATE TABLE IF NOT EXISTS crm_quote_version_snapshots (
   PRIMARY KEY (job_id, revision)
 );
 CREATE INDEX IF NOT EXISTS crm_quote_history_events_job_revision ON crm_quote_history_events(job_id, revision, id);
+CREATE TABLE IF NOT EXISTS crm_quote_email_tracking (
+  token uuid PRIMARY KEY,
+  send_event_id bigint UNIQUE REFERENCES crm_quote_history_events(id) ON DELETE CASCADE,
+  likely_open_count integer NOT NULL DEFAULT 0,
+  last_likely_open_at timestamptz
+);
+CREATE TABLE IF NOT EXISTS crm_quote_email_opens (
+  token uuid NOT NULL REFERENCES crm_quote_email_tracking(token) ON DELETE CASCADE,
+  opened_at timestamptz NOT NULL,
+  PRIMARY KEY (token, opened_at)
+);
 COMMIT;

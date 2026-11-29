@@ -22,8 +22,12 @@ export function campaignTrackedEmailHtml(body: string, origin: string, token: st
 
 export function trackedEmailHtml(body: string, pixel: URL) {
   return createTrustedEmailHtml(
-    `${emailContent(body).htmlBody}<img src="${pixel.href}" width="1" height="1" alt="" aria-hidden="true">`,
+    `${emailContent(body).htmlBody}${emailOpenTrackingImage(pixel)}`,
   );
+}
+
+export function emailOpenTrackingImage(url: URL) {
+  return `<img src="${url.href}" width="1" height="1" alt="" aria-hidden="true">`;
 }
 
 const pixel = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
