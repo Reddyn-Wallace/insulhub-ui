@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import InstallationVisits from "@/components/InstallationVisits";
 import { calendarSource, calendarVisits } from "@/lib/installation-splits/views";
@@ -56,6 +56,8 @@ function toCalendarInstallPlanning(row: InstallPlanningApiRow): InstallPlanningM
     scope: row.installScope || row.scope || "",
   };
 }
+
+const subscribeToHydration = () => () => {};
 
 const WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const UPDATE_INSTALLATION = `
@@ -231,6 +233,7 @@ function inWindow(key: string, date?: string | null) {
 
 export default function JobsCalendarPage() {
   const router = useRouter();
+  const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const { confirm, dialog } = useAppDialog();
   const [monthCursor, setMonthCursor] = useState(() => startOfMonth(new Date()));
   const range = useMemo(() => calendarRangeForMonth(monthCursor), [monthCursor]);
@@ -1063,7 +1066,7 @@ export default function JobsCalendarPage() {
             ← Prev month
           </button>
           <div className="text-center">
-            <div className="text-lg font-bold text-gray-900">{formatMonth(monthCursor)}</div>
+            <div className="text-lg font-bold text-gray-900">{hydrated ? formatMonth(monthCursor) : "\u00a0"}</div>
             <div className="text-xs text-gray-500">Monday to Sunday view</div>
           </div>
           <div className="flex items-center gap-2">
