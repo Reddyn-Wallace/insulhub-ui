@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import InstallationVisits from "@/components/InstallationVisits";
 import { calendarSource, calendarVisits } from "@/lib/installation-splits/views";
@@ -10,6 +10,8 @@ import { CalendarCacheInvalidated, calendarCacheScope, calendarLastWrite, create
 import { addDays, addMonths, calendarDateBounds, calendarDay, calendarRangeForMonth, dateKeyLocal, startOfMonth, startOfWeekMonday } from "@/lib/calendar/dates";
 import { CalendarRequestError, jobsCache, loadMonthJobs, readCalendar, refreshAfterMs, scheduleIsFresh, type CalendarJob } from "@/lib/calendar/month-client";
 import BottomSheet from "@/components/BottomSheet";
+import { CalendarRainBadge, CalendarRainDetails, type WeatherDay } from "@/components/CalendarRain";
+import { weatherLocationForAddress, type CalendarWeather, type WeatherLocation } from "@/lib/calendar/weather";
 import InstallPlanningForm, { InstallPlanningActions } from "@/components/InstallPlanningForm";
 import { parseInstallMeta } from "@/lib/install-planning";
 import { useAppDialog } from "@/components/AppDialog";
@@ -54,6 +56,8 @@ function toCalendarInstallPlanning(row: InstallPlanningApiRow): InstallPlanningM
     scope: row.installScope || row.scope || "",
   };
 }
+
+const subscribeToHydration = () => () => {};
 
 const WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const UPDATE_INSTALLATION = `
@@ -229,6 +233,7 @@ function inWindow(key: string, date?: string | null) {
 
 export default function JobsCalendarPage() {
   const router = useRouter();
+  const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const { confirm, dialog } = useAppDialog();
   const [monthCursor, setMonthCursor] = useState(() => startOfMonth(new Date()));
   const range = useMemo(() => calendarRangeForMonth(monthCursor), [monthCursor]);
@@ -922,6 +927,64 @@ export default function JobsCalendarPage() {
     return rows;
   }, [jobsByDay, monthCursor, placeholdersByDay, range]);
 
+  const [forecasts, setForecasts] = useState<CalendarWeather | null>(null);
+  const [selectedWeatherDay, setSelectedWeatherDay] = useState<string | null>(null);
+  const [weatherToday, setWeatherToday] = useState(() => calendarDay(new Date().toISOString()));
+  const weatherEnd = new Date(Date.parse(weatherToday) + 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const weatherDays = useMemo(() => {
+    const result = new Map<string, WeatherDay>();
+    for (const week of weeks) {
+      for (const day of week.days) {
+        if (day.key < weatherToday || day.key > weatherEnd) continue;
+        const matches = day.jobs.map((job) => weatherLocationForAddress(job.client?.contactDetails));
+        const locations = [...new Set(matches.filter((match): match is WeatherLocation => Boolean(match)))];
+        result.set(day.key, {
+          key: day.key,
+          locations: day.jobs.length ? locations : ["wellington"],
+          unknownLocation: matches.includes(undefined),
+        });
+      }
+    }
+    return result;
+  }, [weeks, weatherToday, weatherEnd]);
+  const weatherLocationsKey = [...new Set(Array.from(weatherDays.values()).flatMap((day) => day.locations))].sort().join(",");
+  const activeWeatherDay = selectedWeatherDay ? weatherDays.get(selectedWeatherDay) : undefined;
+
+  useEffect(() => {
+    const token = localStorage.getItem("token");
+    if (!token || !weatherLocationsKey) return;
+    const controller = new AbortController();
+    const locations = weatherLocationsKey.split(",");
+    let inFlight = false;
+    const refresh = async () => {
+      if (inFlight || document.visibilityState === "hidden") return;
+      setWeatherToday(calendarDay(new Date().toISOString()));
+      inFlight = true;
+      try {
+        const query = new URLSearchParams({ locations: weatherLocationsKey });
+        const response = await fetch(`/api/calendar/weather?${query}`, {
+          headers: { "x-access-token": token },
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Could not load forecasts");
+        const data: { forecasts: CalendarWeather } = await response.json();
+        if (!controller.signal.aborted) setForecasts(data.forecasts);
+      } catch {
+        if (!controller.signal.aborted) setForecasts(Object.fromEntries(locations.map((id) => [id, null])));
+      } finally {
+        inFlight = false;
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 15 * 60 * 1000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [weatherLocationsKey]);
+
   const scrollToTodayWeek = useCallback((behavior: ScrollBehavior = "smooth") => {
     const node = todayWeekRef.current;
     if (!node) return false;
@@ -1003,7 +1066,7 @@ export default function JobsCalendarPage() {
             ← Prev month
           </button>
           <div className="text-center">
-            <div className="text-lg font-bold text-gray-900">{formatMonth(monthCursor)}</div>
+            <div className="text-lg font-bold text-gray-900">{hydrated ? formatMonth(monthCursor) : "\u00a0"}</div>
             <div className="text-xs text-gray-500">Monday to Sunday view</div>
           </div>
           <div className="flex items-center gap-2">
@@ -1093,6 +1156,10 @@ export default function JobsCalendarPage() {
                           </div>
                         </div>
 
+                        {weatherDays.has(day.key) && (
+                          <CalendarRainBadge day={weatherDays.get(day.key)!} forecasts={forecasts}
+                            onClick={() => setSelectedWeatherDay(day.key)} />
+                        )}
                         <div className="space-y-2">
                           {day.items.map((item) => {
                             if (item.type === "placeholder") {
@@ -1224,6 +1291,13 @@ export default function JobsCalendarPage() {
         )}
       </div>
 
+
+      {activeWeatherDay && (
+        <BottomSheet id="calendar-rain-details" open onClose={() => setSelectedWeatherDay(null)}
+          title={`Rain forecast · ${new Intl.DateTimeFormat("en-NZ", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(activeWeatherDay.key))}`}>
+          <CalendarRainDetails day={activeWeatherDay} forecasts={forecasts ?? {}} />
+        </BottomSheet>
+      )}
 
       <BottomSheet open={placeholderSheetOpen} onClose={closePlaceholderSheet} title={selectedPlaceholder ? "Edit placeholder" : "Add placeholder"}>
         {placeholderDate && (

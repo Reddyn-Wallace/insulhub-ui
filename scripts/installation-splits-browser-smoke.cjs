@@ -50,6 +50,8 @@ const base =
           contactDetails: {
             name: "Browser regression job",
             streetAddress: "Test address",
+            suburb: "Petone",
+            city: "Lower Hutt",
           },
         },
         installerChecksheet: { complete: historical, actualBags: historical ? 32 : null },
@@ -114,6 +116,18 @@ const base =
             unscheduled: projected.filter((j) => !j.installation.installDate),
           });
         }
+        if (url.pathname === "/api/calendar/weather") {
+          const locations = url.searchParams.get("locations").split(",");
+          const forecasts = Object.fromEntries(locations.map((id) => [id, { updatedAt: null, days: {} }]));
+          if (forecasts.lowerHutt) {
+            forecasts.lowerHutt.days["2026-11-06"] = {
+              status: "rain",
+              coveredHours: 4,
+              windows: [{ startHour: 13, endHour: 15, coarse: false, partial: false, amountMm: 2 }],
+            };
+          }
+          return send({ forecasts });
+        }
         if (url.pathname === "/api/install-planning")
           return send({ planning: [] });
         if (url.pathname === "/api/calendar/placeholders")
@@ -123,6 +137,11 @@ const base =
         return route.continue();
       });
       await page.goto(base + "/jobs/calendar");
+      await page.getByRole("button", { name: "Rain forecast", exact: true }).click();
+      const weather = page.getByRole("dialog", { name: /Rain forecast/ });
+      await weather.getByRole("heading", { name: "Lower Hutt", exact: true }).waitFor();
+      await weather.getByText("1 pm–3 pm · 2 mm", { exact: true }).waitFor();
+      await weather.getByRole("button", { name: "Close", exact: true }).click();
       await page
         .getByRole("button")
         .filter({ hasText: "Browser regression job" })
