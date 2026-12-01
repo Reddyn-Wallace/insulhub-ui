@@ -9,6 +9,7 @@
     "/jobs/[id]/page",
     "/jobs/calendar/page",
     "/api/calendar/jobs/route",
+    "/api/calendar/weather/route",
     "/api/calendar/placeholders/route",
     "/api/install-planning/route",
     "/jobs/follow-ups/page",
@@ -48,6 +49,9 @@
     "/api/gm-reports/[week]/route"
   ],
   "tests": [
+    "src/lib/calendar/weather.test.ts",
+    "src/lib/calendar/weather-route.test.ts",
+    "src/lib/calendar/weather-ui.test.tsx",
     "src/lib/quote-history/model.test.ts", "src/lib/quote-history/routes.test.ts",
     "src/lib/quote-history/ui.test.tsx", "src/lib/quote-history/versions.test.ts",
     "src/lib/installation-splits/edit.test.ts",
