@@ -71,6 +71,7 @@ export function toQueuedRecipient(row: Record<string, unknown>) {
     providerMessageId: stringValue(row.provider_message_id),
     failureReason: stringValue(row.failure_reason),
     openTracking: serializeCampaignOpenTracking(row),
+    followUpNotes: row.follow_up_notes ?? [],
   };
 }
 

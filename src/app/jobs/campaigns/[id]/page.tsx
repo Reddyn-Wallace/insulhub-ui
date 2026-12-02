@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import CampaignRecipientNotes from "@/components/CampaignRecipientNotes";
+import type { CampaignRecipientNote } from "@/lib/campaign-recipient-notes";
 import EmailOpenBadge from "@/components/EmailOpenBadge";
 import {
   campaignOpenFilters, campaignOpenStatus, formatEmailOpenTime, selectCampaignOpenRecipients, summarizeCampaignOpens,
@@ -53,6 +55,7 @@ type SavedRecipient = CampaignOpenRecipient & {
   sentAt?: string | null;
   providerMessageId?: string;
   failureReason?: string;
+  followUpNotes?: CampaignRecipientNote[];
 };
 
 const DEFAULT_COMMUNICATION_SETTINGS: CommunicationSettings = {
@@ -257,6 +260,41 @@ function CampaignRecipientOpenHistory({ campaignId, recipient }: { campaignId: s
   );
 }
 
+type RecipientListView = {
+  filter: CampaignOpenFilter;
+  sort: CampaignOpenSort | null;
+  noNote: boolean;
+  recipientId: string | null;
+};
+
+const defaultListView: RecipientListView = { filter: "all", sort: null, noNote: false, recipientId: null };
+
+function readRecipientListView(): RecipientListView {
+  const params = new URLSearchParams(window.location.search);
+  const filter = params.get("opens");
+  const sort = params.get("sort");
+  return {
+    filter: filter === "opened" || filter === "repeat" || filter === "unopened" ? filter : "all",
+    sort: sort === "recipient" || sort === "recent" || sort === "count" ? sort : null,
+    noNote: params.get("noNote") === "1",
+    recipientId: params.get("recipient"),
+  };
+}
+
+function recipientListHref(path: string, view: RecipientListView) {
+  const params = new URLSearchParams();
+  if (view.filter !== "all") params.set("opens", view.filter);
+  if (view.sort) params.set("sort", view.sort);
+  if (view.noNote) params.set("noNote", "1");
+  if (view.recipientId) params.set("recipient", view.recipientId);
+  const query = params.toString();
+  return query ? `${path}?${query}` : path;
+}
+
+function recipientRowId(recipientId: string) {
+  return `campaign-recipient-${recipientId}`;
+}
+
 export default function CampaignBuilderPage() {
   const router = useRouter();
   const { confirm, dialog } = useAppDialog();
@@ -277,11 +315,51 @@ export default function CampaignBuilderPage() {
   const [retrySelection, setRetrySelection] = useState<string[]>([]);
   const [resuming, setResuming] = useState(false);
   const [sending, setSending] = useState(false);
-  const [openFilter, setOpenFilter] = useState<CampaignOpenFilter>("all");
-  const [openSort, setOpenSort] = useState<CampaignOpenSort | null>(null);
-  const [viewingRecipient, setViewingRecipient] = useState<SavedRecipient | null>(null);
+  const campaignPath = `/jobs/campaigns/${campaignId}`;
+  const [listView, setListView] = useState<RecipientListView>(defaultListView);
+  const { filter: openFilter, sort: openSort, noNote, recipientId: returnRecipientId } = listView;
+  const [recipientView, setRecipientView] = useState<{ id: string; mode: "message" | "note" } | null>(null);
+  const viewingRecipient = recipients.find(recipient => recipient.id === recipientView?.id);
+
+  useEffect(() => {
+    function restoreListView() {
+      if (window.location.pathname === campaignPath) setListView(readRecipientListView());
+    }
+    restoreListView();
+    window.addEventListener("popstate", restoreListView);
+    return () => window.removeEventListener("popstate", restoreListView);
+  }, [campaignPath]);
+
+  useEffect(() => {
+    if (loading || !returnRecipientId) return;
+    const frame = requestAnimationFrame(() => {
+      document.getElementById(recipientRowId(returnRecipientId))?.scrollIntoView?.({ block: "center", inline: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [loading, returnRecipientId]);
+
+  function updateListView(changes: Partial<RecipientListView>) {
+    const next = { ...listView, recipientId: null, ...changes };
+    window.history.replaceState(window.history.state, "", recipientListHref(campaignPath, next));
+    setListView(next);
+  }
+
+  function saveRecipientNotes(recipientId: string, notes: CampaignRecipientNote[]) {
+    setRecipients(current => current.map(recipient => recipient.id === recipientId
+      && notes.length >= (recipient.followUpNotes?.length ?? 0) ? { ...recipient, followUpNotes: notes } : recipient));
+  }
   const [communicationSettings, setCommunicationSettings] = useState<CommunicationSettings>(DEFAULT_COMMUNICATION_SETTINGS);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  const replaceRecipients = useCallback((next: SavedRecipient[]) => {
+    setRecipients(current => {
+      const currentNotes = new Map(current.map(row => [row.id, row.followUpNotes ?? []]));
+      return next.map(row => {
+        const notes = currentNotes.get(row.id);
+        return notes && notes.length > (row.followUpNotes?.length ?? 0) ? { ...row, followUpNotes: notes } : row;
+      });
+    });
+  }, []);
 
   const loadCampaign = useCallback(async (backgroundSignal?: AbortSignal) => {
     const token = getToken();
@@ -303,13 +381,13 @@ export default function CampaignBuilderPage() {
       if (backgroundSignal?.aborted || getToken() !== token) return;
       if (!res.ok) throw new Error(json?.error || "Failed to load campaign");
       setCampaign(json.campaign);
-      setRecipients(json.recipients || []);
+      replaceRecipients(json.recipients || []);
     } catch (err) {
       if (!backgroundSignal) setMessage({ type: "error", text: err instanceof Error ? err.message : "Failed to load campaign" });
     } finally {
       if (!backgroundSignal) setLoading(false);
     }
-  }, [campaignId, router]);
+  }, [campaignId, replaceRecipients, router]);
 
   const loadSenders = useCallback(async (channel: Campaign["channel"]) => {
     const token = getToken();
@@ -380,7 +458,8 @@ export default function CampaignBuilderPage() {
   const openCounts = summarizeCampaignOpens(deliveryRecipients);
   const deliveryOpenSort = openSort ?? (openFilter === "opened" || openFilter === "repeat" ? "recent" : "recipient");
   const visibleDeliveryRecipients = showOpenTracking
-    ? selectCampaignOpenRecipients(deliveryRecipients, openFilter, deliveryOpenSort)
+    ? selectCampaignOpenRecipients(deliveryRecipients, openFilter, deliveryOpenSort).filter(recipient =>
+        !noNote || (recipient.status === "sent" && !recipient.followUpNotes?.length))
     : deliveryRecipients;
   const retryableRecipients = recipients.filter(canRetryCampaignRecipient);
   const selectedRetryIds = retryableRecipients.filter(row => retrySelection.includes(row.id)).map(row => row.id);
@@ -444,7 +523,7 @@ export default function CampaignBuilderPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error || "Failed to send campaign");
       setCampaign(json.campaign);
-      setRecipients(json.recipients || []);
+      replaceRecipients(json.recipients || []);
       setConfirmOpen(false);
       setMessage({ type: "success", text: json.sendResult || "Campaign queued for delivery." });
     } catch (err) {
@@ -472,7 +551,7 @@ export default function CampaignBuilderPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error || "Failed to process campaign queue");
       setCampaign(json.campaign);
-      setRecipients(json.recipients || []);
+      replaceRecipients(json.recipients || []);
       if (showResult && json.processResult) {
         setMessage({ type: "success", text: json.processResult });
       }
@@ -481,7 +560,7 @@ export default function CampaignBuilderPage() {
         setMessage({ type: "error", text: err instanceof Error ? err.message : "Failed to process campaign queue" });
       }
     }
-  }, [campaign, ownsCampaignSender, recipients, router]);
+  }, [campaign, ownsCampaignSender, recipients, replaceRecipients, router]);
 
   async function saveCampaignName() {
     if (!campaign || !nameDraft.trim() || savingName) return;
@@ -529,7 +608,7 @@ export default function CampaignBuilderPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error || "Failed to retry deliveries");
       setCampaign(json.campaign);
-      setRecipients(json.recipients || []);
+      replaceRecipients(json.recipients || []);
       setRetrySelection([]);
       setMessage({ type: "success", text: json.sendResult || "Failed deliveries queued for retry." });
     } catch (err) {
@@ -563,7 +642,7 @@ export default function CampaignBuilderPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error || "Failed to resume campaign");
       setCampaign(json.campaign);
-      setRecipients(json.recipients || []);
+      replaceRecipients(json.recipients || []);
       setMessage({ type: "success", text: json.sendResult || "Campaign resumed." });
     } catch (err) {
       setMessage({ type: "error", text: err instanceof Error ? err.message : "Failed to resume campaign" });
@@ -601,7 +680,7 @@ export default function CampaignBuilderPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error || "Failed to halt campaign");
       setCampaign(json.campaign);
-      setRecipients(json.recipients || []);
+      replaceRecipients(json.recipients || []);
       setMessage({ type: "success", text: json.sendResult || "Campaign halted." });
     } catch (err) {
       setMessage({ type: "error", text: err instanceof Error ? err.message : "Failed to halt campaign" });
@@ -786,15 +865,19 @@ export default function CampaignBuilderPage() {
                   <div className="mt-3 flex flex-wrap items-end justify-between gap-2">
                     <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by opens">
                       {(["all", "opened", "repeat", "unopened"] as const).map(filter => (
-                        <button key={filter} type="button" aria-pressed={openFilter === filter} onClick={() => setOpenFilter(filter)}
+                        <button key={filter} type="button" aria-pressed={openFilter === filter} onClick={() => updateListView({ filter })}
                           className={`rounded-lg px-3 py-2 text-xs font-semibold ring-1 ${openFilter === filter ? "bg-[#1a3a4a] text-white ring-[#1a3a4a]" : "bg-white text-gray-700 ring-gray-300"}`}>
                           {campaignOpenFilters[filter]}{filter !== "all" && ` (${openCounts[filter]})`}
                         </button>
                       ))}
                     </div>
                     <label className="flex items-center gap-2 text-xs font-semibold text-gray-700">
+                      <input type="checkbox" checked={noNote} onChange={event => updateListView({ noNote: event.target.checked })} />
+                      No note yet
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-semibold text-gray-700">
                       Sort by
-                      <select value={deliveryOpenSort} onChange={event => setOpenSort(event.target.value as CampaignOpenSort)}
+                      <select value={deliveryOpenSort} onChange={event => updateListView({ sort: event.target.value as CampaignOpenSort })}
                         className="rounded-lg border border-gray-300 bg-white px-2 py-2 text-sm">
                         <option value="recipient">Recipient</option>
                         <option value="recent">Most recent likely open</option>
@@ -811,7 +894,7 @@ export default function CampaignBuilderPage() {
                       <tr>
                         {retryableRecipients.length > 0 && <th className="px-3 py-2">
                           <input type="checkbox" aria-label="Select all failed recipients"
-                            disabled={retrying || resuming || !ownsCampaignSender || (showOpenTracking && openFilter !== "all")}
+                            disabled={retrying || resuming || !ownsCampaignSender || (showOpenTracking && (openFilter !== "all" || noNote))}
                             checked={selectedRetryIds.length === retryableRecipients.length}
                             onChange={event => setRetrySelection(event.target.checked ? retryableRecipients.map(row => row.id) : [])} />
                         </th>}
@@ -822,6 +905,7 @@ export default function CampaignBuilderPage() {
                           <th className="px-3 py-2 whitespace-nowrap">Last opened</th>
                           <th className="px-3 py-2 text-right">Opens</th>
                         </>}
+                        {showOpenTracking && <th className="px-3 py-2">Follow-up</th>}
                         <th className="px-3 py-2 text-right">Message</th>
                       </tr>
                     </thead>
@@ -830,8 +914,11 @@ export default function CampaignBuilderPage() {
                         const openStatus = campaignOpenStatus(recipient);
                         const lastOpen = openStatus === "opened" ? recipient.openTracking?.lastLikelyAt : null;
                         const lastOpenLabel = formatEmailOpenTime(lastOpen);
+                        const latestNote = recipient.followUpNotes?.[0];
+                        const returnHref = recipientListHref(campaignPath, { ...listView, recipientId: recipient.id });
                         return (
-                          <tr key={recipient.id}>
+                          <tr key={recipient.id} id={recipientRowId(recipient.id)}
+                            className={returnRecipientId === recipient.id ? "bg-orange-50" : undefined}>
                             {retryableRecipients.length > 0 && <td className="px-3 py-2">
                               {canRetryCampaignRecipient(recipient) && <input type="checkbox"
                                 aria-label={`Select ${recipient.contactName || recipient.destination} for retry`}
@@ -841,7 +928,9 @@ export default function CampaignBuilderPage() {
                                   ? [...current, recipient.id] : current.filter(id => id !== recipient.id))} />}
                             </td>}
                             <td className="px-3 py-2">
-                              <Link href={`/jobs/${recipient.jobId}`} className="font-semibold text-[#c2410c] underline underline-offset-2">
+                              <Link href={`/jobs/${recipient.jobId}?${new URLSearchParams({ returnTo: returnHref })}`}
+                                onNavigate={() => window.history.replaceState(window.history.state, "", returnHref)}
+                                className="font-semibold text-[#c2410c] underline underline-offset-2">
                                 {recipient.contactName || "Unknown"}
                               </Link>
                               <div className="text-xs text-gray-500">{recipient.destination}</div>
@@ -874,6 +963,19 @@ export default function CampaignBuilderPage() {
                             {showOpenTracking && <td className="px-3 py-2 text-right tabular-nums text-gray-600">
                               {openStatus ? recipient.openTracking?.likelyCount ?? "—" : "—"}
                             </td>}
+                            {showOpenTracking && (
+                              <td className="min-w-36 max-w-60 px-3 py-2">
+                                {latestNote && (
+                                  <p className="line-clamp-2 break-words text-xs text-slate-700" title={latestNote.text}>{latestNote.text}</p>
+                                )}
+                                {recipient.status === "sent" && (
+                                  <button type="button" onClick={() => setRecipientView({ id: recipient.id, mode: "note" })}
+                                    className="mt-1 rounded-md px-2 py-1 text-xs font-semibold text-[#c2410c] ring-1 ring-orange-200 hover:bg-orange-50">
+                                    Add note
+                                  </button>
+                                )}
+                              </td>
+                            )}
                             <td className="px-3 py-2 text-right">
                               {canRetryCampaignRecipient(recipient) && (
                                 <button type="button" aria-label={`Retry ${recipient.contactName || recipient.destination}`}
@@ -885,7 +987,7 @@ export default function CampaignBuilderPage() {
                               )}
                               <button
                                 type="button"
-                                onClick={() => setViewingRecipient(recipient)}
+                                onClick={() => setRecipientView({ id: recipient.id, mode: "message" })}
                                 className="rounded-lg bg-gray-100 px-3 py-2 text-xs font-semibold text-gray-700"
                               >
                                 View
@@ -895,7 +997,7 @@ export default function CampaignBuilderPage() {
                         );
                       })}
                       {visibleDeliveryRecipients.length === 0 && (
-                        <tr><td colSpan={4 + (showOpenTracking ? 2 : 0) + Number(retryableRecipients.length > 0)}
+                        <tr><td colSpan={4 + (showOpenTracking ? 3 : 0) + Number(retryableRecipients.length > 0)}
                           className="px-4 py-5 text-center text-gray-600">No recipients match this filter.</td></tr>
                       )}
                     </tbody>
@@ -1087,24 +1189,29 @@ export default function CampaignBuilderPage() {
         </div>
       )}
 
-      {viewingRecipient && (
+      {viewingRecipient && recipientView && (
         <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 p-4 sm:items-center">
-          <div className="w-full max-w-2xl rounded-lg bg-white shadow-xl">
+          <div role="dialog" aria-modal="true" aria-labelledby="campaign-recipient-dialog-title"
+            onKeyDown={event => { if (event.key === "Escape") setRecipientView(null); }}
+            className="w-full max-w-2xl rounded-lg bg-white shadow-xl">
             <div className="flex items-start justify-between gap-3 border-b border-gray-100 px-4 py-3">
               <div>
-                <h2 className="text-base font-bold text-gray-900">Sent message</h2>
+                <h2 id="campaign-recipient-dialog-title" className="text-base font-bold text-gray-900">
+                  {recipientView.mode === "note" ? "Add follow-up note" : "Sent message"}
+                </h2>
                 <p className="mt-0.5 text-xs text-gray-500">{viewingRecipient.contactName || "Unknown"} • {viewingRecipient.destination}</p>
               </div>
               <button
                 type="button"
-                onClick={() => setViewingRecipient(null)}
+                onClick={() => setRecipientView(null)}
+                autoFocus={recipientView.mode === "message"}
                 className="rounded-lg bg-gray-100 px-3 py-2 text-sm font-semibold text-gray-700"
               >
                 Close
               </button>
             </div>
             <div className="max-h-[70vh] overflow-auto p-4 text-sm">
-              {campaign.channel === "email" && (
+              {campaign.channel === "email" && recipientView.mode === "message" && (
                 <div className="mb-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
                   <div className="text-xs font-semibold uppercase tracking-wide text-gray-500">Subject</div>
                   <div className="mt-1 font-semibold text-gray-900">{viewingRecipient.renderedSubject || "(No subject)"}</div>
@@ -1117,17 +1224,27 @@ export default function CampaignBuilderPage() {
                   recipient={viewingRecipient}
                 />
               )}
-              <div className="rounded-lg border border-gray-200 bg-white px-3 py-3">
+              {campaign.channel === "email" && viewingRecipient.status === "sent" && (
+                <CampaignRecipientNotes
+                  key={`${campaignId}:${viewingRecipient.id}:${recipientView.mode}`}
+                  campaignId={campaignId}
+                  recipientId={viewingRecipient.id}
+                  notes={viewingRecipient.followUpNotes ?? []}
+                  onSave={notes => saveRecipientNotes(viewingRecipient.id, notes)}
+                  autoFocus={recipientView.mode === "note"}
+                />
+              )}
+              {recipientView.mode === "message" && <div className="rounded-lg border border-gray-200 bg-white px-3 py-3">
                 <div className="text-xs font-semibold uppercase tracking-wide text-gray-500">Body</div>
                 <div className="mt-2 whitespace-pre-wrap text-gray-800">{viewingRecipient.renderedBody || "(No body captured)"}</div>
-              </div>
-              {viewingRecipient.providerMessageId && (
+              </div>}
+              {recipientView.mode === "message" && viewingRecipient.providerMessageId && (
                 <div className="mt-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
                   <div className="text-xs font-semibold uppercase tracking-wide text-gray-500">Provider message ID</div>
                   <div className="mt-1 break-all font-mono text-xs text-gray-700">{viewingRecipient.providerMessageId}</div>
                 </div>
               )}
-              {viewingRecipient.failureReason && (
+              {recipientView.mode === "message" && viewingRecipient.failureReason && (
                 <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-800">
                   {viewingRecipient.failureReason}
                 </div>

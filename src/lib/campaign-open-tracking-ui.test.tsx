@@ -5,7 +5,7 @@ import CampaignPage from "@/app/jobs/campaigns/[id]/page";
 
 const router = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ useParams: () => ({ id: "campaign" }), useRouter: () => router }));
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.history.replaceState(null, "", "/"); });
 
 const gmailSender = { id: "sender", provider: "gmail", isActive: true, label: "Gmail", channel: "email" };
 const campaign = {
@@ -52,7 +52,9 @@ it("shows unique opens, supports both sorts and filters, and reloads tracking th
   expect(arohaRow.querySelector("time")?.textContent).toMatch(/Thu.*26 Nov 2026.*3:00/);
   expect(within(arohaRow).getByText("Opened").classList.contains("bg-emerald-50")).toBe(true);
   expect(within(arohaRow).queryByText("3 recorded")).toBeNull();
-  expect(within(arohaRow).getByRole("link", { name: "Aroha" }).getAttribute("href")).toBe("/jobs/aroha-job");
+  const jobLink = new URL(within(arohaRow).getByRole("link", { name: "Aroha" }).getAttribute("href")!, location.origin);
+  expect(jobLink.pathname).toBe("/jobs/aroha-job");
+  expect(jobLink.searchParams.get("returnTo")).toBe("/jobs/campaigns/campaign?opens=opened&recipient=1");
   expect(within(arohaRow).queryByText("#545")).toBeNull();
   expect(within(table).queryByText("Charlie")).toBeNull();
   expect(within(table).getAllByRole("row")[1].textContent).toContain("Blake");
@@ -137,4 +139,74 @@ it("automatically saves the selected sender, gates confirmation while saving, an
   expect(confirm.disabled).toBe(false);
   fireEvent.click(confirm);
   expect(screen.getAllByText("Office Gmail").length).toBeGreaterThan(0);
+});
+
+it("restores the filtered table and recipient, then records a note and updates the no-note view", async () => {
+  window.history.replaceState(null, "", "/jobs/campaigns/campaign?opens=repeat&sort=count&noNote=1&recipient=1");
+  vi.stubGlobal("localStorage", { getItem: () => "token" });
+  const scrollIntoView = vi.fn();
+  const originalScroll = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+  Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
+  const tracking = { likelyCount: 2, lastLikelyAt: "2026-11-26T02:00:00Z" };
+  const prior = { id: "previous", authorId: "sales", authorName: "Andrew", text: "Previous follow-up", createdAt: tracking.lastLikelyAt };
+  const recipients = [
+    { id: "1", jobId: "aroha-job", contactName: "Aroha", destination: "aroha@example.com", status: "sent", openTracking: tracking },
+    { id: "2", contactName: "Blake", destination: "blake@example.com", status: "sent", openTracking: tracking, followUpNotes: [prior] },
+  ];
+  let attempts = 0;
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.includes("communication-senders")) return Response.json({ senders: [gmailSender] });
+    if (url.includes("communication-settings")) return Response.json({});
+    if (url.includes("openHistoryRecipientId")) return Response.json({ openTracking: tracking, opens: [] });
+    if (init?.method === "POST") {
+      if (++attempts === 1) return Response.json({ error: "Could not save the note. Please try again." }, { status: 500 });
+      return Response.json({ followUpNotes: [{ ...prior, ...JSON.parse(String(init.body)) }] });
+    }
+    return Response.json({ campaign: { ...campaign, status: "sent" }, recipients });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    render(<CampaignPage />);
+    const table = await screen.findByRole("table");
+    expect(screen.getByRole("button", { name: "Repeat opens (2)" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Sort by" }).value).toBe("count");
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "No note yet" }).checked).toBe(true);
+    expect(within(table).queryByText("Blake")).toBeNull();
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
+    expect(scrollIntoView.mock.contexts[0].id).toBe("campaign-recipient-1");
+
+    const resumeUrl = window.location.href;
+    fireEvent.click(screen.getByRole("button", { name: "All recipients" }));
+    expect(screen.getByRole("button", { name: "All recipients" }).getAttribute("aria-pressed")).toBe("true");
+    window.history.replaceState(null, "", resumeUrl);
+    fireEvent(window, new PopStateEvent("popstate"));
+    expect(screen.getByRole("button", { name: "Repeat opens (2)" }).getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(within(table).getByRole("button", { name: "Add note" }));
+    const dialog = screen.getByRole("dialog", { name: "Add follow-up note" });
+    const note = within(dialog).getByRole<HTMLTextAreaElement>("textbox", { name: "What happened?" });
+    const save = within(dialog).getByRole("button", { name: "Save note" });
+    fireEvent.change(note, { target: { value: "Called and left a voicemail" } });
+    fireEvent.click(save);
+    await within(dialog).findByRole("alert");
+    expect(note.value).toBe("Called and left a voicemail");
+    fireEvent.click(save);
+    await within(dialog).findByText("Note saved.");
+    const writes = fetcher.mock.calls.filter(([, init]) => init?.method === "POST");
+    expect(writes[0][0]).toBe("/api/campaigns/campaign/recipients/1/notes");
+    expect(writes[0][1]?.body).toBe(writes[1][1]?.body);
+    expect(within(table).queryByText("Aroha")).toBeNull();
+    expect(within(dialog).getByText("Andrew")).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "No note yet" }));
+    const row = within(table).getByRole("row", { name: /Aroha/ });
+    expect(within(row).getByText("Called and left a voicemail")).toBeTruthy();
+    fireEvent.click(within(row).getByRole("button", { name: "View" }));
+    expect(within(screen.getByRole("dialog")).getByRole("list", { name: "Note history, newest first" }).textContent)
+      .toContain("Called and left a voicemail");
+  } finally {
+    if (originalScroll) Object.defineProperty(Element.prototype, "scrollIntoView", originalScroll);
+    else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  }
 });

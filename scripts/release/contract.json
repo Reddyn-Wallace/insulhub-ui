@@ -29,6 +29,7 @@
     "/jobs/campaigns/page",
     "/jobs/campaigns/[id]/page",
     "/jobs/campaigns/[id]/audience-builder/page",
+    "/api/campaigns/[id]/recipients/[recipientId]/notes/route",
     "/api/campaigns/[id]/route",
     "/api/campaigns/open/[token]/route",
     "/api/cron/process-campaigns/route",

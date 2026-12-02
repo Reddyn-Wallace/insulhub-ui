@@ -414,9 +414,15 @@ export default function JobDetailPage() {
   const searchParams = useSearchParams();
   const id = params.id as string;
   const returnTo = searchParams.get("returnTo");
+  const returningToCampaign = /^\/jobs\/campaigns\/[\da-f-]+(?:\?|$)/i.test(returnTo ?? "");
+  const backLabel = returningToCampaign ? "Back to campaign" : "Back";
   const { alert, confirm, dialog } = useAppDialog();
 
   const handleBack = useCallback(() => {
+    if (returningToCampaign && returnTo) {
+      router.replace(returnTo);
+      return;
+    }
     if (returnTo && returnTo.startsWith("/jobs")) {
       router.push(returnTo);
       return;
@@ -426,7 +432,7 @@ export default function JobDetailPage() {
       return;
     }
     router.push("/jobs");
-  }, [router, returnTo]);
+  }, [router, returnTo, returningToCampaign]);
 
   const [job, setJob] = useState<Job | null>(null);
   const [users, setUsers] = useState<User[] | null>(null);
@@ -2098,7 +2104,7 @@ export default function JobDetailPage() {
   if (!job) return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
       <div className="bg-[#1a3a4a] px-4 py-4">
-        <button onClick={handleBack} className="text-white text-sm">← Back</button>
+        <button onClick={handleBack} className="text-white text-sm">← {backLabel}</button>
       </div>
       <div className="px-4 pt-4">
         <div className="bg-red-50 text-red-700 text-sm px-4 py-3 rounded-xl">{error || "Job not found"}</div>
@@ -2448,7 +2454,7 @@ export default function JobDetailPage() {
       <PartnerLinkedJobSync jobId={job._id} version={job.updatedAt} />
       {/* Header */}
       <div className="bg-[#1a3a4a] px-4 pb-4 pt-3">
-        <button onClick={handleBack} className="mb-2 text-sm text-slate-300 transition-colors hover:text-white">← Back</button>
+        <button onClick={handleBack} className="mb-2 text-sm text-slate-300 transition-colors hover:text-white">← {backLabel}</button>
         <div className="min-w-0">
           <h1 className="text-xl font-bold leading-tight text-white">{c?.name || "Unknown"}</h1>
           {address && (
