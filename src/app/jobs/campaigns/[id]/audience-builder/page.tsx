@@ -66,6 +66,7 @@ type Job = {
     status?: string;
     deferralDate?: string;
   };
+  installation?: { installDate?: string | null } | null;
   client?: {
     contactDetails?: ContactDetails;
   };
@@ -88,6 +89,24 @@ const JOB_STAGES = [
 
 const FETCH_STAGES = ["LEAD", "QUOTE", "SCHEDULED", "INSTALLATION", "INVOICE"];
 const COMPLETED_STAGE = "COMPLETED";
+const nzDayFormatter = new Intl.DateTimeFormat("en-NZ", {
+  timeZone: "Pacific/Auckland", year: "numeric", month: "2-digit", day: "2-digit",
+});
+const installDayLabel = new Intl.DateTimeFormat("en-NZ", { dateStyle: "medium", timeZone: "UTC" });
+
+function installationDay(value?: string | null) {
+  if (!value) return "";
+  const match = /^(\d{4}-\d{2}-\d{2})(?:T.+(?:Z|[+-]\d{2}:\d{2}))?$/.exec(value);
+  if (!match) return "";
+  const calendarDate = new Date(match[1]);
+  if (!Number.isFinite(calendarDate.getTime()) || calendarDate.toISOString().slice(0, 10) !== match[1]) return "";
+  if (value === match[1]) return value;
+
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  const parts = Object.fromEntries(nzDayFormatter.formatToParts(date).map(({ type, value }) => [type, value]));
+  return `${parts.year.padStart(4, "0")}-${parts.month}-${parts.day}`;
+}
 
 const LEAD_STATUS_OPTIONS = [
   { value: "ALL", label: "All lead statuses" },
@@ -209,6 +228,8 @@ export default function CampaignDetailPage() {
   const [leadSourceFilter, setLeadSourceFilter] = useState("");
   const [quoteFrom, setQuoteFrom] = useState("");
   const [quoteTo, setQuoteTo] = useState("");
+  const [installFrom, setInstallFrom] = useState("");
+  const [installTo, setInstallTo] = useState("");
   const [appliedJobs, setAppliedJobs] = useState<Job[]>([]);
   const [selectedJobIds, setSelectedJobIds] = useState<Set<string>>(new Set());
   const [hasApplied, setHasApplied] = useState(false);
@@ -242,6 +263,8 @@ export default function CampaignDetailPage() {
   }, [campaignId, router]);
 
   const emailCampaign = campaign?.channel === "email";
+  const targetingCompleted = emailCampaign && statusFilter === COMPLETED_STAGE;
+  const invalidInstallRange = targetingCompleted && Boolean(installFrom && installTo && installFrom > installTo);
   const loadJobs = useCallback(async () => {
     const token = getToken();
     if (!token) {
@@ -328,13 +351,17 @@ export default function CampaignDetailPage() {
   }, [exclusionKey, exclusionReload]);
   const exclusionIndex = useMemo(() => buildCampaignExclusionIndex(exclusionKey ? exclusionRecipients : []), [exclusionKey, exclusionRecipients]);
 
+  function clearAppliedFilters() {
+    setAppliedJobs([]);
+    setSelectedJobIds(new Set());
+    setHasApplied(false);
+  }
+
   function changeExclusion(id: string, checked: boolean) {
     setExcludedCampaignIds(current => checked ? [...current, id] : current.filter(value => value !== id));
     setLoadedExclusionKey("");
     setExclusionError("");
-    setAppliedJobs([]);
-    setSelectedJobIds(new Set());
-    setHasApplied(false);
+    clearAppliedFilters();
   }
 
   const salespersonOptions = useMemo(() => {
@@ -346,8 +373,9 @@ export default function CampaignDetailPage() {
     return options;
   }, [jobs, users]);
 
-  const includedJobs = useMemo(() => (
-    jobs.filter((job) => {
+  const includedJobs = useMemo(() => {
+    if (invalidInstallRange) return [];
+    return jobs.filter((job) => {
       if (statusFilter === "ALL" && job.stage === COMPLETED_STAGE) return false;
       if (statusFilter !== "ALL" && job.stage !== statusFilter) return false;
       if (statusFilter === "LEAD" && subStatusFilter !== "ALL" && leadAudienceStatus(job) !== subStatusFilter) return false;
@@ -360,9 +388,15 @@ export default function CampaignDetailPage() {
       const quoteDate = job.quote?.date ? job.quote.date.slice(0, 10) : "";
       if (quoteFrom && (!quoteDate || quoteDate < quoteFrom)) return false;
       if (quoteTo && (!quoteDate || quoteDate > quoteTo)) return false;
+
+      if (targetingCompleted && (installFrom || installTo)) {
+        const day = installationDay(job.installation?.installDate);
+        if (!day || (installFrom && day < installFrom) || (installTo && day > installTo)) return false;
+      }
       return true;
-    })
-  ), [jobs, leadSourceFilter, quoteFrom, quoteTo, salespersonFilter, statusFilter, subStatusFilter]);
+    });
+  }, [jobs, leadSourceFilter, quoteFrom, quoteTo, salespersonFilter, statusFilter, subStatusFilter,
+    targetingCompleted, installFrom, installTo, invalidInstallRange]);
 
   const filteredJobs = useMemo(() => (
     !campaign || !exclusionsReady ? [] : includedJobs.filter(job => !isExcludedFromCampaign(exclusionIndex, job._id, destinationFor(job, campaign.channel), campaign.channel))
@@ -394,7 +428,7 @@ export default function CampaignDetailPage() {
   ), [selectedJobIds, validAppliedJobs]);
 
   function applyFilters() {
-    if (!campaign || !exclusionsReady || campaign.status !== "draft") return;
+    if (!campaign || !exclusionsReady || invalidInstallRange || campaign.status !== "draft") return;
     const nextJobs = [...filteredJobs].sort((a, b) => {
       const aName = a.client?.contactDetails?.name || "";
       const bName = b.client?.contactDetails?.name || "";
@@ -420,7 +454,7 @@ export default function CampaignDetailPage() {
   }
 
   async function addSelectedToAudience() {
-    if (!campaign || !exclusionsReady || campaign.status !== "draft") return;
+    if (!campaign || !exclusionsReady || invalidInstallRange || campaign.status !== "draft") return;
     const token = getToken();
     if (!token) {
       router.replace("/login");
@@ -544,7 +578,10 @@ export default function CampaignDetailPage() {
               <select
                 value={statusFilter}
                 onChange={(event) => {
-                  setStatusFilter(event.target.value);
+                  const nextStatus = event.target.value;
+                  const nextTargetsCompleted = emailCampaign && nextStatus === COMPLETED_STAGE;
+                  if ((installFrom || installTo) && targetingCompleted !== nextTargetsCompleted) clearAppliedFilters();
+                  setStatusFilter(nextStatus);
                   setSubStatusFilter("ALL");
                 }}
                 className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900"
@@ -616,6 +653,38 @@ export default function CampaignDetailPage() {
                 className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-900"
               />
             </label>
+            {targetingCompleted && (
+              <>
+                <label className="block">
+                  <span className="text-xs font-semibold text-gray-600">Installation date from</span>
+                  <input
+                    type="date"
+                    value={installFrom}
+                    onChange={(event) => {
+                      setInstallFrom(event.target.value);
+                      clearAppliedFilters();
+                    }}
+                    aria-invalid={invalidInstallRange}
+                    aria-describedby={invalidInstallRange ? "installation-date-error" : undefined}
+                    className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-900"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs font-semibold text-gray-600">Installation date to</span>
+                  <input
+                    type="date"
+                    value={installTo}
+                    onChange={(event) => {
+                      setInstallTo(event.target.value);
+                      clearAppliedFilters();
+                    }}
+                    aria-invalid={invalidInstallRange}
+                    aria-describedby={invalidInstallRange ? "installation-date-error" : undefined}
+                    className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-900"
+                  />
+                </label>
+              </>
+            )}
           </div>
           <div className="mx-4 mb-4 border-t border-gray-100 pt-4">
             <div className="mb-2 flex items-center justify-between gap-3">
@@ -667,12 +736,14 @@ export default function CampaignDetailPage() {
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-4 py-3">
             <div className="text-xs text-gray-500">
-              {jobsLoading ? "Loading jobs..." : `${filteredJobs.length} jobs match the current filters.${excludedJobCount ? ` ${excludedJobCount} excluded by prior campaigns.` : ""}`}
+              {invalidInstallRange ? (
+                <p id="installation-date-error" role="alert" className="text-rose-700">The installation from date must be on or before the to date.</p>
+              ) : jobsLoading ? "Loading jobs..." : `${filteredJobs.length} jobs match the current filters.${excludedJobCount ? ` ${excludedJobCount} excluded by prior campaigns.` : ""}`}
             </div>
             <button
               type="button"
               onClick={applyFilters}
-              disabled={jobsLoading || !exclusionsReady}
+              disabled={jobsLoading || !exclusionsReady || invalidInstallRange}
               className="rounded-lg bg-[#e85d04] px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-gray-300"
             >
               Apply Filters
@@ -724,7 +795,7 @@ export default function CampaignDetailPage() {
               <button
                 type="button"
                 onClick={addSelectedToAudience}
-                disabled={saving || !exclusionsReady || selectedJobs.length === 0}
+                disabled={saving || !exclusionsReady || invalidInstallRange || selectedJobs.length === 0}
                 className="rounded-lg bg-[#1a3a4a] px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-gray-300"
               >
                 {saving ? "Adding..." : "Add Selected to Audience"}
@@ -737,6 +808,7 @@ export default function CampaignDetailPage() {
               {validAppliedJobs.map((job) => {
                 const contact = job.client?.contactDetails;
                 const selected = selectedJobIds.has(job._id);
+                const day = job.stage === COMPLETED_STAGE ? installationDay(job.installation?.installDate) : "";
                 return (
                   <label key={job._id} className="grid cursor-pointer gap-3 px-4 py-3 hover:bg-gray-50 sm:grid-cols-[auto_1fr_auto] sm:items-center">
                     <input
@@ -762,6 +834,7 @@ export default function CampaignDetailPage() {
                     <div className="text-left text-xs text-gray-500 sm:text-right">
                       <div>{fullName(job.lead?.allocatedTo) || "Unallocated"}</div>
                       <div>Quote: {formatDate(job.quote?.date)}</div>
+                      {day && <div>Installation: {installDayLabel.format(new Date(day))}</div>}
                     </div>
                   </label>
                 );
