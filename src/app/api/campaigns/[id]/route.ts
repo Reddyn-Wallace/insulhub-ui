@@ -123,6 +123,7 @@ function toRecipient(row: Record<string, unknown>) {
     providerMessageId: stringValue(row.provider_message_id),
     failureReason: stringValue(row.failure_reason),
     openTracking: serializeCampaignOpenTracking(row),
+    followUpNotes: row.follow_up_notes ?? [],
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

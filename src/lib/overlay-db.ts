@@ -389,6 +389,11 @@ async function ensureOverlaySchemaInternal() {
   `;
 
   await overlaySql`
+    ALTER TABLE campaign_recipients
+    ADD COLUMN IF NOT EXISTS follow_up_notes jsonb NOT NULL DEFAULT '[]'::jsonb
+  `;
+
+  await overlaySql`
     CREATE TABLE IF NOT EXISTS job_communication_logs (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       insulhub_job_id text NOT NULL,

@@ -25,6 +25,7 @@ vi.mock("@/lib/communication-delivery", async original => ({
   deliverCommunication: vi.fn(),
 }));
 
+import { POST as saveNote } from "@/app/api/campaigns/[id]/recipients/[recipientId]/notes/route";
 import { PATCH, GET as getCampaign } from "@/app/api/campaigns/[id]/route";
 import { GET as getPixel } from "@/app/api/campaigns/open/[token]/route";
 import { deliverCommunication } from "@/lib/communication-delivery";
@@ -141,6 +142,40 @@ describe.skipIf(!process.env.CAMPAIGN_RESUME_TEST_DATABASE_URL)("campaign open t
     await pixel(failedToken, "GoogleImageProxy");
     const { rows: [retried] } = await pool.query("SELECT likely_open_count FROM campaign_recipients WHERE id = $1", [secondId]);
     expect(retried.likely_open_count).toBe(0);
+  });
+
+  it("saves notes only to sent emails, preserving concurrent notes and deduplicating retries", async () => {
+    const campaignId = randomUUID(), otherCampaignId = randomUUID(), smsCampaignId = randomUUID();
+    const recipientId = randomUUID(), pendingId = randomUUID(), smsId = randomUUID();
+    await pool.query("INSERT INTO campaigns (id,status,channel) VALUES ($1,'sent','email'),($2,'sent','email'),($3,'sent','sms')",
+      [campaignId, otherCampaignId, smsCampaignId]);
+    await pool.query(`INSERT INTO campaign_recipients (id,campaign_id,selected,status)
+      VALUES ($1,$4,true,'sent'),($2,$4,true,'pending'),($3,$5,true,'sent')`,
+      [recipientId, pendingId, smsId, campaignId, smsCampaignId]);
+    const add = (id: string, text: string, campaign = campaignId, recipient = recipientId) =>
+      saveNote(new NextRequest("https://tracking.example/api/campaigns/notes", {
+        method: "POST", body: JSON.stringify({ id, text, authorName: "Client supplied name" }),
+      }), { params: Promise.resolve({ id: campaign, recipientId: recipient }) });
+
+    expect((await add(randomUUID(), "   ")).status).toBe(400);
+    expect((await add(randomUUID(), "Called", otherCampaignId)).status).toBe(404);
+    expect((await add(randomUUID(), "Called", campaignId, pendingId)).status).toBe(404);
+    expect((await add(randomUUID(), "Called", smsCampaignId, smsId)).status).toBe(404);
+    const first = randomUUID();
+    const saves = await Promise.all([add(first, " Called "), add(first, " Called "), add(randomUUID(), "Replied")]);
+    expect(saves.map(response => response.status)).toEqual([200, 200, 200]);
+
+    const response = await getCampaign(new NextRequest("https://tracking.example/api/campaigns"), {
+      params: Promise.resolve({ id: campaignId }),
+    });
+    const { recipients } = await response.json();
+    expect(recipients.find((row: { id: string }) => row.id === pendingId).followUpNotes).toEqual([]);
+    const notes = recipients.find((row: { id: string }) => row.id === recipientId).followUpNotes;
+    expect(notes).toHaveLength(2);
+    expect(notes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ text: "Called", authorId: "owner", authorName: "CRM user" }),
+      expect.objectContaining({ text: "Replied", authorId: "owner" }),
+    ]));
   });
 
   it("preserves the last known timestamp once when backfilling existing opens", async () => {
