@@ -26,6 +26,7 @@ import JobEmailComposer from "@/components/JobEmailComposer";
 import { type JobEmailMessage } from "@/lib/job-email";
 import { mergeJobCommunicationHistory } from "@/lib/job-communication-history";
 import BottomSheet from "@/components/BottomSheet";
+import DepositPaymentBadge from "@/components/DepositPaymentBadge";
 import PartnerNoteComposer from "@/components/PartnerNoteComposer";
 import PartnerSharedNotes from "@/components/PartnerSharedNotes";
 import { settingsRequest } from "@/lib/partner/settings-client";
@@ -3489,9 +3490,7 @@ export default function JobDetailPage() {
           <div className="flex items-center justify-center gap-3 text-lg">
             <span className="text-gray-500">Deposit:</span>
             <span className="font-semibold text-gray-900">{fmtCurrency(job.quote?.c_deposit)}</span>
-            <span className={`text-xs font-semibold px-3 py-1 rounded-full ${job.depositInvoice?.xeroInvoiceId ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
-              {job.depositInvoice?.xeroInvoiceId ? "PAID" : "NOT IN XERO"}
-            </span>
+            <DepositPaymentBadge jobId={job._id} token={getToken()} />
           </div>
 
           <div className="space-y-2">
