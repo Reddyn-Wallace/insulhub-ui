@@ -229,7 +229,7 @@ function JobsPageContent() {
 
     try {
       if (searchMode) {
-        const data = await gql<JobsData>(JOBS_QUERY, { skip: searchPage * PAGE_SIZE, limit: PAGE_SIZE, search }, { token });
+        const data = await gql<JobsData>(JOBS_QUERY, { skip: searchPage * PAGE_SIZE, limit: PAGE_SIZE, search, ...(activeStage === "JOBS" ? { includeNotes: true } : {}) }, { token });
         if (!current()) return;
         const splits = await loadSplits(data.jobs.results.map(job => job._id), token);
         if (!current()) return;

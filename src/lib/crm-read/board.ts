@@ -16,6 +16,7 @@ export interface BoardJob {
   archivedAt?: string;
   splitVisit?: VisitLabel;
   quoteLastSentAt?: string;
+  notes?: string | null;
   installation?: { installDate?: string; installStatus?: string };
   lead?: {
     leadStatus?: string;
@@ -147,7 +148,7 @@ export async function readBoardSource(stage: string, token: string, includeQuote
   const jobs = new Map<string, BoardJob>();
   let total: number | undefined;
   for (let page = 0; page < 100; page++) {
-    const result: JobsData = await gql(query, { stages, skip: jobs.size, limit: page === 0 ? 5000 : 1000 }, { token });
+    const result: JobsData = await gql(query, { stages, ...(stage === "JOBS" ? { includeNotes: true } : {}), skip: jobs.size, limit: page === 0 ? 5000 : 1000 }, { token });
     const next = result?.jobs;
     if (!next || !Array.isArray(next.results) || !Number.isSafeInteger(next.total) || next.total < 0) break;
     total ??= next.total;
@@ -188,6 +189,7 @@ async function addRevisits(rows: BoardRows, splits: Record<string, SavedSplit>, 
 }
 
 function boardKey(stage: string, includeQuoteSalespeople: boolean) {
+  if (stage === "JOBS") return "jobs:v2";
   if (stage !== "QUOTE") return stage;
   return includeQuoteSalespeople ? "quote-index:v2:with-salespeople" : "quote-index:v2";
 }
