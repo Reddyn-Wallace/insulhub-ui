@@ -2,6 +2,7 @@
 
 import InstallationVisits from "@/components/InstallationVisits";
 import type { SavedSplit } from "@/lib/installation-splits/projection";
+import { INSTALL_META_START, INSTALL_META_END, stripInstallMeta } from "@/lib/job-note-preview";
 import {displayFollowupNotes} from '@/lib/dead-followups/note-display';
 
 import { invalidateCalendarPlanning } from "@/lib/calendar/cache";
@@ -328,8 +329,6 @@ const STATUS_COLORS: Record<string, string> = {
   DEAD: "bg-red-100 text-red-700",
 };
 
-const INSTALL_META_START = "[INSTALL_META]";
-const INSTALL_META_END = "[/INSTALL_META]";
 
 function parseInstallMeta(notes?: string | null): { status: "confirmed" | "pencilled"; note: string; councilApprovalNA: boolean; installScope: "internal" | "external" | "both" | "" } {
   const text = notes || "";
@@ -350,19 +349,6 @@ function parseInstallMeta(notes?: string | null): { status: "confirmed" | "penci
     councilApprovalNA: rawCouncilApprovalNA === "true" || rawCouncilApprovalNA === "yes" || rawCouncilApprovalNA === "1",
     installScope: rawInstallScope === "internal" || rawInstallScope === "external" || rawInstallScope === "both" ? rawInstallScope : "",
   };
-}
-
-function stripInstallMeta(notes?: string | null) {
-  const text = notes || "";
-  const block = new RegExp(`\n?${INSTALL_META_START.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([\\s\\S]*?)${INSTALL_META_END.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\n?`, "m");
-  return text
-    .replace(block, "\n")
-    .replace(/^status:\s*.*$/gim, "")
-    .replace(/^note:\s*.*$/gim, "")
-    .replace(/^council_approval_na:\s*.*$/gim, "")
-    .replace(/^install_scope:\s*.*$/gim, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
 }
 
 

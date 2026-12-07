@@ -1,3 +1,4 @@
+import { latestJobNote } from "@/lib/job-note-preview";
 import { isAwaitingCompletion } from "@/lib/awaiting-completion";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -8,6 +9,7 @@ interface Job {
   splitVisit?: {id:string;percent:number;state:"planned"|"completed";count?:number};
   _id: string;
   jobNumber: number;
+  notes?: string | null;
   stage: string;
   createdAt?: string;
   updatedAt: string;
@@ -138,6 +140,9 @@ export default function JobCard({ job }: { job: Job }) {
   const stageParam = searchParams.get("stage");
   const isInstallWorkflowTab = stageParam === "JOBS" || stageParam === "COMPLETED" || stageParam === "AWAITING_COMPLETION";
   const missingInstallDate = isInstallWorkflowTab && !job.installation?.installDate;
+  const notePreview = missingInstallDate && (stageParam === "JOBS" || stageParam === "AWAITING_COMPLETION")
+    ? latestJobNote(job.notes)
+    : "";
 
   const [now] = useState(() => Date.now());
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -269,6 +274,12 @@ export default function JobCard({ job }: { job: Job }) {
                     : `Created: ${formatDate(job.createdAt || job.updatedAt)}`}
           </span>
         </div>
+
+        {notePreview && (
+          <p className="mt-1.5 truncate text-xs text-gray-700" title={notePreview}>
+            <span className="font-semibold">Latest note</span> · {notePreview}
+          </p>
+        )}
 
         {isInstallWorkflowTab && (
           <div className="mt-1.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-gray-600 rounded-lg bg-white/70 px-2.5 py-1.5">

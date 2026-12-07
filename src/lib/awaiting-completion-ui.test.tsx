@@ -11,9 +11,9 @@ vi.mock("@/lib/graphql", () => ({ gql: async (query: string, variables: Record<s
   if (query.includes("query EmailLogs")) return { listEmailLogs: { results: [] } };
   if (query.includes("query Jobs(")) mocks.requests.push(variables);
   return { jobs: { total: 3, results: [
-    { _id: "installed", jobNumber: 26487, stage: "INVOICE", updatedAt: "2026-08-03", installation: { installStatus: "INSTALLED_AS_QUOTED", installDate: "2026-07-23" }, client: { contactDetails: { name: "Installed customer" } } },
+    { _id: "installed", jobNumber: 26487, notes: "Booked job note", stage: "INVOICE", updatedAt: "2026-08-03", installation: { installStatus: "INSTALLED_AS_QUOTED", installDate: "2026-07-23" }, client: { contactDetails: { name: "Installed customer" } } },
     { _id: "completed", jobNumber: 1, stage: "COMPLETED", updatedAt: "2026-08-03", installation: { installStatus: "INSTALLED_AS_QUOTED" }, client: { contactDetails: { name: "Completed customer" } } },
-    { _id: "pending", jobNumber: 2, stage: "INSTALLATION", updatedAt: "2026-08-03", client: { contactDetails: { name: "Pending customer" } } },
+    { _id: "pending", jobNumber: 2, notes: "Old status\n07/12/26 - Waiting for customer to confirm access\nCall on Friday - Olivia\n[INSTALL_META]\nstatus: pencilled\n[/INSTALL_META]", stage: "INSTALLATION", updatedAt: "2026-08-03", client: { contactDetails: { name: "Pending customer" } } },
   ] } };
 } }));
 beforeEach(() => {
@@ -54,5 +54,14 @@ it("loads only active job stages instead of scanning the entire history", async 
   await screen.findByText("Pending customer");
   await waitFor(() => expect(mocks.requests.length).toBeGreaterThan(0));
   expect(mocks.requests.every((request) => Array.isArray(request.stages))).toBe(true);
-  expect(mocks.requests).toContainEqual({ stages: ["SCHEDULED", "INSTALLATION", "INVOICE"], skip: 0, limit: 5000 });
+  expect(mocks.requests).toContainEqual({ stages: ["SCHEDULED", "INSTALLATION", "INVOICE"], includeNotes: true, skip: 0, limit: 5000 });
+});
+
+it("shows the latest note on undated jobs", async () => {
+  localStorage.setItem("token", "test");
+  render(<JobsPage />);
+  await screen.findByText("Pending customer");
+  expect(screen.getByTitle("07/12/26 - Waiting for customer to confirm access Call on Friday - Olivia")).toBeTruthy();
+  expect(screen.queryByText(/Old status|Booked job note|pencilled/)).toBeNull();
+  expect(screen.getAllByText("Latest note")).toHaveLength(1);
 });

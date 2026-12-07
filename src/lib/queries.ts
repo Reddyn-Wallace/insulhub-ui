@@ -16,7 +16,7 @@ export const LOGIN_MUTATION = `
 `;
 
 export const JOBS_QUERY = `
-  query Jobs($stages: [JobStage!], $skip: Int, $limit: Int, $search: String) {
+  query Jobs($stages: [JobStage!], $skip: Int, $limit: Int, $search: String, $includeNotes: Boolean = false) {
     jobs(stages: $stages, skip: $skip, limit: $limit, search: $search) {
       total
       results {
@@ -26,6 +26,7 @@ export const JOBS_QUERY = `
         createdAt
         updatedAt
         archivedAt
+        notes @include(if: $includeNotes)
         lead {
           leadStatus
           leadSource

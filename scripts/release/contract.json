@@ -51,6 +51,7 @@
     "/api/gm-reports/[week]/route"
   ],
   "tests": [
+    "src/lib/awaiting-completion-ui.test.tsx",
     "src/lib/calendar/weather.test.ts",
     "src/lib/calendar/weather-route.test.ts",
     "src/lib/calendar/weather-ui.test.tsx",
