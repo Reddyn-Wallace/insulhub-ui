@@ -128,6 +128,7 @@
     "scripts/job-communications-browser-smoke.cjs",
     "src/lib/gm-report/access.test.ts",
     "src/lib/gm-report/model.test.ts",
+    "src/lib/gm-report/material-correction.test.ts",
     "src/lib/gm-report/source.test.ts",
     "src/lib/gm-report/store.integration.test.ts",
     "src/lib/gm-report/ui.test.tsx",

@@ -3,6 +3,9 @@ import { NextRequest } from "next/server";
 const m = vi.hoisted(() => ({
   actor: vi.fn(),
   load: vi.fn(),
+  verify: vi.fn(),
+  correctionSources: vi.fn(),
+  applyCorrection: vi.fn(),
   get: vi.fn(),
   list: vi.fn(),
   settings: vi.fn(),
@@ -14,7 +17,7 @@ const m = vi.hoisted(() => ({
   finalise: vi.fn(),
 }));
 vi.mock("./access", () => ({ requireReportActor: m.actor }));
-vi.mock("./source", () => ({ loadSnapshot: m.load }));
+vi.mock("./source", () => ({ loadSnapshot: m.load, verifySnapshotScopes: m.verify, loadCorrectionMaterials: m.correctionSources }));
 vi.mock("./store", () => ({
   getReport: m.get,
   listReports: m.list,
@@ -25,9 +28,11 @@ vi.mock("./store", () => ({
   cancelRefresh: m.cancel,
   saveCommentary: m.save,
   finaliseReport: m.finalise,
+  saveMaterialCorrection: m.applyCorrection,
 }));
 import { GET } from "@/app/api/gm-reports/route";
 import { handle } from "./api";
+import { ReportError } from "./model";
 const req = (body?: unknown) =>
   new NextRequest("http://localhost/api/gm-reports/2026-11-09", {
     method: body ? "POST" : "GET",
@@ -66,4 +71,28 @@ it("fails closed before any data access when permission cannot be checked", asyn
   m.actor.mockRejectedValue(Error("unavailable"));
   expect((await handle(req(), "2026-11-09")).status).toBe(503);
   expect(m.get).not.toHaveBeenCalled();
+});
+
+it("does not lock a draft when a saved job scope has changed", async () => {
+  const snapshot = {};
+  m.get.mockResolvedValue({ status: "draft", revision: 2, snapshot });
+  m.verify.mockRejectedValue(new ReportError("Refresh data before finalising.", 409));
+  const r = await handle(req({ action: "finalise", revision: 2 }), "2026-11-09");
+  expect(r.status).toBe(409);
+  expect(m.verify).toHaveBeenCalledWith("secret", snapshot);
+  expect(m.finalise).not.toHaveBeenCalled();
+});
+it("does not recalculate or validate an already finalised report again", async () => {
+  m.get.mockResolvedValue({ status: "finalised", revision: 3, snapshot: {} });
+  m.finalise.mockResolvedValue({ status: "finalised" });
+  const r = await handle(req({ action: "finalise", revision: 3 }), "2026-11-09");
+  expect(r.status).toBe(200);
+  expect(m.verify).not.toHaveBeenCalled();
+});
+
+it("does not permit a report reader to apply a material correction", async () => {
+  m.actor.mockResolvedValue({ id: "reader", role: "SALES", token: "secret" });
+  const r = await handle(req({ action: "apply_material_correction", revision: 2, digest: "x" }), "2026-11-09");
+  expect(r.status).toBe(403);
+  expect(m.applyCorrection).not.toHaveBeenCalled();
 });

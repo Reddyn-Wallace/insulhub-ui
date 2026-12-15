@@ -1,3 +1,4 @@
+import { materialVarianceLine } from "@/lib/material-usage";
 import React, { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -217,6 +218,20 @@ export function PnlTable({
   );
 }
 function BagVariance({ row }: { row: Row }) {
+  if (row.budgetTotalBags !== undefined) {
+    if (row.actualTotalBags == null) return null;
+    return (
+      <div className="mt-1 text-xs leading-4 text-gray-600">
+        <p>Bags: {row.budgetTotalBags === null ? `${row.actualTotalBags} used · saved scope budget missing`
+          : materialVarianceLine(row.actualTotalBags, row.budgetTotalBags)}
+          {row.basis.startsWith("Allocated") && " (allocated)"}</p>
+        {row.wallBags != null && row.ceilingBags != null && (row.ceilingSqm > 0 || row.ceilingBags > 0) && (
+          <p>{sqm(row.wallBags)} wall + {sqm(row.ceilingBags)} ceiling{row.estimated && " (estimated split)"}</p>
+        )}
+      </div>
+    );
+  }
+  // Keep the display of previously finalised snapshots unchanged.
   const allocated = row.basis.startsWith("Allocated from actual total");
   if (
     (!allocated && !row.basis.startsWith("Actual recorded")) ||
@@ -280,6 +295,7 @@ function InstallCard({ row }: { row: Row }) {
         <span>{dollars(row.revenue)}</span>
       </p>
       <BagVariance row={row} />
+      {row.usageWarnings?.map(warning => <p key={warning} className="mt-1 text-xs text-amber-800">{warning}</p>)}
       {row.issues.map((issue, index) => (
         <p key={index} className="mt-1 text-xs text-red-700">
           {issue}

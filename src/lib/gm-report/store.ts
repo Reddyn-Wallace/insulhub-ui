@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { overlaySql } from "@/lib/overlay-db";
 import { ReportError, parseSettings, weekKey } from "./model";
-import type { Report, Settings, Snapshot, Commentary } from "./types";
+import type { Report, Settings, Snapshot, Commentary, Week } from "./types";
 const conflict = () =>
   new ReportError(
     "This report changed or is locked. Reload before trying again; your unsaved text is still shown.",
@@ -19,6 +19,9 @@ function report(row: Record<string, unknown>): Report {
     finalisedAt: row.finalised_at
       ? new Date(String(row.finalised_at)).toISOString()
       : null,
+    ...(row.corrected_week && row.correction_at ? { materialCorrection: {
+      week: row.corrected_week as Week, appliedAt: new Date(String(row.correction_at)).toISOString(),
+    } } : {}),
     refreshing:
       Boolean(row.refresh_token) &&
       new Date(String(row.refresh_expires_at)).getTime() > Date.now(),
@@ -75,7 +78,7 @@ export async function saveSettings(
 export async function getReport(week: string): Promise<Report | null> {
   checkWeek(week);
   const rows =
-    await overlaySql`SELECT *,to_char(week,'YYYY-MM-DD') week_key FROM gm_reports WHERE week=${week}::date`;
+    await overlaySql`SELECT r.*,to_char(r.week,'YYYY-MM-DD') week_key,c.corrected_week,c.created_at AS correction_at FROM gm_reports r LEFT JOIN gm_report_material_corrections c ON c.week=r.week AND c.base_revision=r.revision WHERE r.week=${week}::date`;
   return rows[0] ? report(rows[0]) : null;
 }
 export async function listReports() {
@@ -149,4 +152,19 @@ export async function finaliseReport(
  audit AS (INSERT INTO gm_report_events(week,revision,action,actor_id) SELECT week,revision,'finalise',${actor} FROM changed) SELECT * FROM changed`;
   if (!rows[0]) throw conflict();
   return report(rows[0]);
+}
+
+export async function saveMaterialCorrection(week: string, revision: number, digest: string, corrected: Week, actor: string) {
+  const result = await overlaySql`
+    INSERT INTO gm_report_material_corrections (week,base_revision,preview_digest,corrected_week,actor_id)
+    SELECT week,revision,${digest},${JSON.stringify(corrected)}::jsonb,${actor}
+    FROM gm_reports WHERE week=${week}::date AND revision=${revision} AND status='finalised'
+    ON CONFLICT (week) DO NOTHING RETURNING preview_digest`;
+  if (!result[0]) {
+    const existing = await overlaySql`SELECT preview_digest FROM gm_report_material_corrections
+      WHERE week=${week}::date AND base_revision=${revision}`;
+    if (existing[0]?.preview_digest !== digest)
+      throw new ReportError("This report changed or already has a material correction.", 409);
+  }
+  return getReport(week);
 }

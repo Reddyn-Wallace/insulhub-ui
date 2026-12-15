@@ -335,6 +335,8 @@ export default function WeeklyGmReport() {
   }
   const s = report?.snapshot,
     locked = report?.status === "finalised";
+  const correction = report?.materialCorrection;
+  const delivered = correction?.week ?? s?.current;
   const retainedLocal = locked && report ? readRecovery(report.week) : null;
   return (
     <main className="mx-auto max-w-6xl space-y-5 p-4 pb-20 sm:p-6">
@@ -634,10 +636,20 @@ export default function WeeklyGmReport() {
                 {sqm(s.current.sqm)} m² completed
               </strong>
             </p>
-            <Schedule week={s.current} />
+            <Schedule week={delivered ?? s.current} />
           </Section>
           <Section title="Weekly P&L" kicker="04 · Operating performance">
-            <PnlTable week={s.current} completedOnly />
+            {correction && (
+              <div role="note" className="mb-4 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-slate-700">
+                Material costs corrected on {new Intl.DateTimeFormat("en-NZ", { dateStyle: "medium", timeZone: "Pacific/Auckland" }).format(new Date(correction.appliedAt))}.
+                The correction separates wall and ceiling usage. Commentary and all other figures are unchanged.
+                <details className="mt-2">
+                  <summary className="cursor-pointer font-semibold">Show original finalised figures</summary>
+                  <PnlTable week={s.current} completedOnly />
+                </details>
+              </div>
+            )}
+            <PnlTable week={delivered ?? s.current} completedOnly />
             {comment(
               "profit",
               "Was the week over or under budget? What was this due to?",

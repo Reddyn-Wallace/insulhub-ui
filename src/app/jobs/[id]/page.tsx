@@ -12,6 +12,7 @@ import { gql } from "@/lib/graphql";
 import { loadJobDetail, recentJobDetail } from "@/lib/crm-read/detail";
 import { loadSalesDirectory } from "@/lib/crm-read/directory";
 import { laterSend, loadCrmEmailIndex, readRecordedSend, rememberRecordedSend } from "@/lib/crm-read/sent-index";
+import { materialGapNeedsReview, materialUsage, materialVarianceLine } from "@/lib/material-usage";
 import { JOB_DETAIL_QUERY } from "@/lib/queries";
 import { completionPackBlocker, canCompleteJob, type ManualInvoiceConfirmation } from "@/lib/job-completion";
 import {
@@ -57,6 +58,7 @@ interface Job {
     complete?: boolean;
     budgetBags?: number;
     actualBags?: number;
+    ceilingInstall_bagsInstalled?: number | null;
     wallAreaQuoted?: number;
     wallAreaInstalled?: number;
   };
@@ -2155,18 +2157,26 @@ export default function JobDetailPage() {
   const installStatusDisplay = installStatusLabelMap[job.installation?.installStatus || ""] || "Job not started yet";
   const installIsInstalled = ["INSTALLED_AS_QUOTED", "INSTALLED_WITH_VARIATIONS_FROM_QUOTE"].includes(job.installation?.installStatus || "");
   const installIsVariation = (job.installation?.installStatus || "") === "INSTALLED_WITH_VARIATIONS_FROM_QUOTE";
-  const checksheetBagMetrics = (job.installerChecksheet?.budgetBags != null && job.installerChecksheet?.actualBags != null)
-    ? `Budget / actual bags: ${job.installerChecksheet.budgetBags} / ${job.installerChecksheet.actualBags}`
+  const usage = materialUsage(job.quote, job.installerChecksheet);
+  const checksheetBagMetrics = usage.total !== null
+    ? usage.budget.total !== null
+      ? `Bags: ${materialVarianceLine(usage.total, usage.budget.total)}`
+      : `Bags: ${usage.total} used · saved scope budget missing`
     : null;
+  const productSplit = usage.wallBags !== null && usage.ceilingBags !== null && (usage.budget.hasCeiling || usage.ceilingBags > 0)
+    ? `${usage.wallBags} wall + ${usage.ceilingBags} ceiling${usage.estimated ? " (estimated split)" : ""}` : null;
   const checksheetWallMetrics = (job.installerChecksheet?.wallAreaQuoted != null && job.installerChecksheet?.wallAreaInstalled != null)
     ? `Wall area quoted / installed: ${job.installerChecksheet.wallAreaQuoted} / ${job.installerChecksheet.wallAreaInstalled}`
     : null;
   const installedMetricsSummary = installIsInstalled
-    ? [checksheetBagMetrics, checksheetWallMetrics].filter(Boolean)
+    ? [checksheetBagMetrics, productSplit, checksheetWallMetrics].filter(Boolean)
     : [];
-  const variationMetricsSummary = installIsVariation
-    ? [checksheetBagMetrics, checksheetWallMetrics].filter(Boolean)
-    : [];
+  const usageWarnings = installIsInstalled ? [
+    ...usage.warnings, usage.issue,
+    usage.total !== null && usage.budget.total !== null && materialGapNeedsReview(usage.total, usage.budget.total)
+      ? "Check material variance against the saved scope" : null,
+  ].filter(Boolean) : [];
+  const capturedBagBudget = job.installerChecksheet?.budgetBags;
   const installNoteDisplay = job.installation?.installNote?.trim() || "No install notes yet";
   const checksheetStatusDisplay = job.installerChecksheet?.complete
     ? "Completed"
@@ -2609,14 +2619,21 @@ export default function JobDetailPage() {
 
                               <div className={`rounded-lg border px-2.5 py-2 ${installIsVariation ? "border-amber-300 bg-amber-50" : "border-emerald-200 bg-emerald-50"}`}>
                                 <div className={`text-[10px] font-semibold uppercase tracking-wide mb-0.5 ${installIsVariation ? "text-amber-800" : "text-emerald-800"}`}>B) Usage amounts & install SQMs</div>
-                                {(installIsVariation ? variationMetricsSummary : installedMetricsSummary).length > 0 ? (
+                                {installedMetricsSummary.length > 0 ? (
                                   <div className="space-y-0.5">
-                                    {(installIsVariation ? variationMetricsSummary : installedMetricsSummary).map((line) => (
+                                    {installedMetricsSummary.map((line) => (
                                       <div key={line} className={`text-[12px] ${installIsVariation ? "font-semibold text-amber-900" : "text-emerald-800"}`}>• {line}</div>
                                     ))}
                                   </div>
                                 ) : (
                                   <div className={`text-[12px] ${installIsVariation ? "font-semibold text-amber-900" : "text-emerald-800"}`}>No usage or install SQM values recorded yet.</div>
+                                )}
+                                {usageWarnings.map(warning => <p key={warning} className="mt-1 text-xs font-medium text-amber-900">{warning}</p>)}
+                                {installIsInstalled && capturedBagBudget != null && capturedBagBudget !== usage.budget.total && (
+                                  <details className="mt-1 text-xs text-gray-600">
+                                    <summary>Checksheet details</summary>
+                                    Original checksheet budget: {capturedBagBudget} bags
+                                  </details>
                                 )}
                               </div>
 

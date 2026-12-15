@@ -224,4 +224,4 @@ export const JOB_QUERY = jobQuery(`
         signature_installer { _id thumbnail fileName }
         date
 `);
-export const JOB_DETAIL_QUERY = jobQuery("_id complete budgetBags actualBags wallAreaQuoted wallAreaInstalled");
+export const JOB_DETAIL_QUERY = jobQuery("_id complete budgetBags actualBags wallAreaQuoted wallAreaInstalled ceilingInstall_bagsInstalled");

@@ -32,3 +32,20 @@ CREATE TABLE IF NOT EXISTS gm_report_accepted_dates (
  last_checked_at timestamptz NOT NULL, last_error text NOT NULL DEFAULT '',
  updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Amendments are append-only. The original report row and its lock remain intact.
+CREATE TABLE IF NOT EXISTS gm_report_material_corrections (
+ week date PRIMARY KEY REFERENCES gm_reports(week),
+ base_revision integer NOT NULL CHECK(base_revision>0),
+ preview_digest text NOT NULL CHECK(preview_digest ~ '^[0-9a-f]{64}$'),
+ corrected_week jsonb NOT NULL,
+ actor_id text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE OR REPLACE FUNCTION gm_report_prevent_correction_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ RAISE EXCEPTION 'GM report material corrections are append-only';
+END $$;
+DROP TRIGGER IF EXISTS gm_report_correction_lock ON gm_report_material_corrections;
+CREATE TRIGGER gm_report_correction_lock BEFORE UPDATE OR DELETE ON gm_report_material_corrections
+FOR EACH ROW EXECUTE FUNCTION gm_report_prevent_correction_change();
