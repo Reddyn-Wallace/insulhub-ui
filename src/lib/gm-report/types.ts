@@ -10,6 +10,7 @@ export type Settings = {
   councilAliases: string[];
 };
 export type Job = SourceJob & {
+  installerChecksheet?: SourceJob["installerChecksheet"] & { ceilingInstall_bagsInstalled?: number | null };
   notes?: string | null;
   bookingStatus?: InstallBookingStatus;
   updatedAt?: string | null;
@@ -64,6 +65,10 @@ export type Row = {
   calendarRevenue?: number;
   wallBags: number | null;
   budgetWallBags?: number | null;
+  budgetTotalBags?: number | null;
+  actualTotalBags?: number | null;
+  usageWarnings?: string[];
+  scopeSignature?: string;
   ceilingBags: number | null;
   council: number;
   councilLines: { name: string; cents: number }[];
@@ -129,6 +134,7 @@ export type Report = {
   snapshot: Snapshot | null;
   updatedAt: string;
   finalisedAt: string | null;
+  materialCorrection?: { week: Week; appliedAt: string };
   refreshing: boolean;
 };
 export type Splits = Record<string, SavedSplit>;

@@ -19,6 +19,7 @@ import {
   finaliseReport,
   readSettings,
   saveSettings,
+  saveMaterialCorrection,
 } from "./store";
 import { buildSnapshot } from "./model";
 import {
@@ -58,7 +59,7 @@ describe.skipIf(!url)("GM snapshot PostgreSQL lifecycle", () => {
     await state.pool.query(sql);
     await state.pool.query("TRUNCATE gm_report_accepted_dates");
     await state.pool.query(
-      "TRUNCATE gm_report_events,gm_reports,gm_report_settings",
+      "TRUNCATE gm_report_material_corrections,gm_report_events,gm_reports,gm_report_settings",
     );
   });
   afterAll(async () => {
@@ -185,4 +186,24 @@ describe.skipIf(!url)("GM snapshot PostgreSQL lifecycle", () => {
       publishRefresh(r.week, next, r.snapshot!, "admin"),
     ).rejects.toMatchObject({ status: 409 });
   });
+  it("appends an idempotent material correction without updating a finalised report", async () => {
+    const week = "2026-11-16";
+    const draft = await createReport(week, "admin");
+    await saveCommentary(week, { profit: "Preserved", upcoming: "Unchanged", pipeline: "Unchanged" }, draft.revision, "admin");
+    const lease = await startRefresh(week, "admin");
+    const refreshed = await publishRefresh(week, lease, buildSnapshot(week, [], {}, [], settings), "admin");
+    const prior = await finaliseReport(week, refreshed.revision, "admin");
+    const originalWeek = prior.snapshot!.current;
+    const corrected = { ...originalWeek, pnl: { ...originalWeek.pnl, profit: 123 } };
+    const result = await saveMaterialCorrection(week, prior.revision, "a".repeat(64), corrected, "admin");
+    expect(result?.snapshot).toEqual(prior.snapshot);
+    expect(result?.commentary).toEqual(prior.commentary);
+    expect(result?.materialCorrection?.week).toEqual(corrected);
+    expect(result?.finalisedAt).toBe(prior.finalisedAt);
+    expect(result?.revision).toBe(prior.revision);
+    await expect(saveMaterialCorrection(week, prior.revision, "a".repeat(64), corrected, "admin")).resolves.toEqual(result);
+    await expect(saveMaterialCorrection(week, prior.revision, "b".repeat(64), corrected, "admin")).rejects.toMatchObject({ status: 409 });
+    await expect(state.pool!.query("UPDATE gm_report_material_corrections SET actor_id='other'")).rejects.toThrow(/append-only/);
+  });
+
 });

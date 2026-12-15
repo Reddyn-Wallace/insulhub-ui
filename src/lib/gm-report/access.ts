@@ -137,5 +137,5 @@ export async function requireReportActor(request: NextRequest) {
       403,
     );
   // This deployment has one internal CRM database; partner portal sessions are separate and never accepted here.
-  return { id: me._id, token };
+  return { id: me._id, role: me.role, token };
 }

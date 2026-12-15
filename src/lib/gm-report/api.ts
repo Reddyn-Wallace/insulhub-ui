@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
+import { correctedMaterials } from "./material-correction";
 import { NextRequest, NextResponse } from "next/server";
 import { requireReportActor } from "./access";
 import { ReportError, weekKey } from "./model";
-import { loadSnapshot } from "./source";
+import { loadSnapshot, verifySnapshotScopes, loadCorrectionMaterials } from "./source";
 import * as store from "./store";
 function response(value: unknown, status = 200) {
   return NextResponse.json(value, {
@@ -71,6 +73,23 @@ export async function handle(
     }
     if (!Number.isInteger(input.revision) || input.revision < 1)
       throw new ReportError("Invalid report revision.");
+    if (input.action === "preview_material_correction" || input.action === "apply_material_correction") {
+      if (!["ADMIN", "LICENSEE"].includes(actor.role))
+        throw new ReportError("Only a CRM administrator or licensee can correct a finalised report.", 403);
+      const current = await store.getReport(week);
+      if (current?.status !== "finalised" || !current.snapshot || current.revision !== input.revision)
+        throw new ReportError("Reload the finalised report before preparing a correction.", 409);
+      const amended = correctedMaterials(current.snapshot, await loadCorrectionMaterials(actor.token, current.snapshot));
+      const digest = createHash("sha256").update(JSON.stringify([week, current.revision, amended])).digest("hex");
+      if (input.action === "preview_material_correction")
+        return response({ previous: current.snapshot.current.pnl, corrected: amended.week.pnl, digest,
+          alreadyApplied: Boolean(current.materialCorrection) });
+      if (input.digest !== digest)
+        throw new ReportError("The correction no longer matches its preview.", 409);
+      return response({
+        report: await store.saveMaterialCorrection(week, input.revision, digest, amended.week, actor.id),
+      });
+    }
     if (input.action === "commentary")
       return response({
         report: await store.saveCommentary(
@@ -80,10 +99,14 @@ export async function handle(
           actor.id,
         ),
       });
-    if (input.action === "finalise")
+    if (input.action === "finalise") {
+      const current = await store.getReport(week);
+      if (current?.status === "draft" && current.snapshot && current.revision === input.revision)
+        await verifySnapshotScopes(actor.token, current.snapshot);
       return response({
         report: await store.finaliseReport(week, input.revision, actor.id),
       });
+    }
     throw new ReportError("Choose a valid report action.");
   } catch (error) {
     return response(

@@ -1,3 +1,4 @@
+import { materialGapNeedsReview, materialUsage, roundBags, validBags } from "../material-usage";
 import { calendarRows } from "../installation-splits/model";
 import { CALENDAR_STAGES } from "../installation-splits/views";
 import { reconcileUsage } from "../installation-splits/projection";
@@ -191,6 +192,14 @@ function siteAddress(job: Job) {
     .join(", ");
 }
 
+export function scopeSignature(quote: Job["quote"]): string {
+  return JSON.stringify([
+    quote?.wall?.SQM ?? null, quote?.wall?.c_bagCount ?? null,
+    quote?.ceiling?.SQM ?? null, quote?.ceiling?.c_bagCount ?? null,
+    quote?.c_total ?? null,
+  ]);
+}
+
 function project(
   job: Job,
   splits: Splits,
@@ -232,14 +241,8 @@ function project(
       council.lines.reduce((s, l) => s + l.cents, 0),
       visits.map((v) => v.percent),
     );
-  const budget = job.quote?.wall?.c_bagCount,
-    ceilingBudget = job.quote?.ceiling?.c_bagCount;
-  const hasWall =
-    w > 0 ||
-    (numeric(budget) && budget > 0) ||
-    (numeric(job.installerChecksheet?.actualBags) &&
-      job.installerChecksheet.actualBags > 0);
-  const hasCeiling = c > 0 || (numeric(ceilingBudget) && ceilingBudget > 0);
+  const materials = materialUsage(job.quote, job.installerChecksheet);
+  const { budget } = materials;
   const currentSplit = split
     ? {
         ...split,
@@ -247,14 +250,32 @@ function project(
         wallArea: w,
         ceilingArea: c,
         value: rawTotal ?? 0,
-        budgetBags: numeric(budget) ? budget : null,
+        budgetBags: budget.total,
       }
     : null;
   const usage = currentSplit ? reconcileUsage(job, currentSplit) : null;
-  // Reuse existing centi-bag distribution for split estimates.
-  const estimates = currentSplit
-    ? calendarRows({ ...currentSplit, area: numeric(budget) ? budget : 0 })
-    : null;
+  const budgetShares = (bags: number | null) =>
+    currentSplit && bags !== null
+      ? calendarRows({ ...currentSplit, area: bags }).map((row) => row.area)
+      : visits.map(() => bags);
+  const wallBudgets = budgetShares(budget.wallBags);
+  const ceilingBudgets = budgetShares(budget.ceilingBags);
+  // Apportion the whole-job product breakdown by recorded or allocated total usage,
+  // not by the quoted visit proportions. Carry rounding across visits.
+  const finalVisitTotals = visits.map((v) => usage?.rows.find((r) => r.id === v.id)?.bags ?? null);
+  const canAllocateCeiling = Boolean(usage?.final && !usage.warning && materials.ceilingBags !== null &&
+    materials.total !== null && finalVisitTotals.every(validBags));
+  let runningVisitBags = 0;
+  let runningCeilingBags = 0;
+  const finalVisitCeiling = finalVisitTotals.map((total) => {
+    if (!canAllocateCeiling || !validBags(total)) return null;
+    runningVisitBags += total;
+    const cumulative = materials.total! === 0 ? 0
+      : roundBags(materials.ceilingBags! * runningVisitBags / materials.total!);
+    const part = roundBags(cumulative - runningCeilingBags);
+    runningCeilingBags = cumulative;
+    return part;
+  });
   return visits.map((visit, index) => {
     const issues = [...council.issues];
     const recordedComplete = visit.state === "completed";
@@ -268,55 +289,57 @@ function project(
     if (amounts.issue) issues.push(amounts.issue);
     if (w + c === 0)
       issues.push("Quoted area is missing or zero. Check the CRM quote.");
-    if (hasWall && (!numeric(wall) || wall === 0))
+    if ((budget.wallBags ?? 0) > 0 && w <= 0)
       issues.push("Wall area is missing or zero despite wall bag usage.");
-    if (hasCeiling && (!numeric(ceiling) || ceiling === 0))
+    if ((budget.ceilingBags ?? 0) > 0 && c <= 0)
       issues.push("Ceiling area is missing or zero despite ceiling bag usage.");
-    const budgetWallBags: number | null = !hasWall
-      ? 0
-      : numeric(budget)
-        ? estimates
-          ? estimates[index].area
-          : budget
-        : null;
+    const budgetWallBags = wallBudgets[index];
+    const budgetCeilingBags = ceilingBudgets[index];
+    const budgetTotalBags = budgetWallBags === null || budgetCeilingBags === null
+      ? null : roundBags(budgetWallBags + budgetCeilingBags);
     let wallBags = budgetWallBags;
-    let basis = "Estimated",
-      estimated = w + c > 0;
-    if (recordedComplete && hasWall) {
+    let ceilingBags = budgetCeilingBags;
+    let actualTotalBags: number | null = null;
+    const usageWarnings: string[] = [];
+    let basis = "Estimated";
+    let estimated = w + c > 0;
+    if (recordedComplete) {
+      usageWarnings.push(...materials.warnings);
+      if (materials.issue) issues.push(materials.issue);
       if (usage) {
         const row = usage.rows.find((r) => r.id === visit.id);
-        const recorded = split?.visits.find(
-          (v) => v.id === visit.id,
-        )?.actualBags;
-        wallBags = numeric(recorded) ? recorded : (row?.bags ?? null);
-        basis =
-          numeric(recorded) || row?.basis === "recorded"
-            ? "Actual recorded"
-            : row?.basis === "actual-total-allocation"
-              ? "Allocated from actual total"
-              : "Estimated";
-        estimated = basis !== "Actual recorded";
+        const recorded = split?.visits.find((v) => v.id === visit.id)?.actualBags;
+        if (validBags(recorded)) {
+          actualTotalBags = recorded;
+          basis = "Actual recorded";
+        } else if (row?.basis === "actual-total-allocation" && validBags(row.bags)) {
+          actualTotalBags = row.bags;
+          basis = "Allocated from actual total";
+        }
         if (usage.warning) issues.push(usage.warning);
-      } else if (numeric(job.installerChecksheet?.actualBags)) {
-        wallBags = job.installerChecksheet!.actualBags!;
-        basis = "Actual recorded";
-        estimated = false;
+        if (actualTotalBags !== null) {
+          const allocated = finalVisitCeiling[index];
+          const hasCeiling = budget.hasCeiling || (materials.ceilingBags ?? 0) > 0;
+          ceilingBags = materials.issue ? null : allocated !== null ? allocated
+            : !hasCeiling ? 0
+            : budgetCeilingBags === null ? null : Math.min(actualTotalBags, budgetCeilingBags);
+          wallBags = ceilingBags === null ? null : roundBags(actualTotalBags - ceilingBags);
+          estimated = basis !== "Actual recorded" || hasCeiling;
+          if (hasCeiling) basis += "; ceiling split estimated";
+        }
       } else {
-        wallBags = null;
-        issues.push("Actual wall bag usage is missing.");
+        actualTotalBags = materials.total;
+        wallBags = materials.wallBags;
+        ceilingBags = materials.ceilingBags;
+        if (actualTotalBags === null) issues.push("Actual bag usage is missing.");
+        else basis = materials.estimated ? "Actual recorded; ceiling split estimated" : "Actual recorded";
+        estimated = materials.estimated;
       }
+      if (actualTotalBags !== null && budgetTotalBags !== null && materialGapNeedsReview(actualTotalBags, budgetTotalBags))
+        usageWarnings.push("Check material variance against the saved scope");
     }
-    const ceilingBags = !hasCeiling
-      ? 0
-      : numeric(ceilingBudget)
-        ? ceilingBudget * share
-        : null;
-    if (hasCeiling) {
-      estimated = true;
-      basis = hasWall ? `${basis}; ceiling estimated` : "Ceiling estimated";
-    }
-    if (wallBags === null) issues.push("Wall bag usage is missing.");
-    if (ceilingBags === null) issues.push("Ceiling bag estimate is missing.");
+    if (budgetTotalBags === null) issues.push("Bag estimate is missing from the saved scope.");
+    if (wallBags === null || ceilingBags === null) issues.push("Material cost split is unavailable.");
     return {
       id: `${job._id}:${visit.id}`,
       jobId: job._id,
@@ -336,6 +359,10 @@ function project(
       calendarRevenue: calendarRevenues[index],
       wallBags,
       budgetWallBags,
+      budgetTotalBags,
+      actualTotalBags,
+      usageWarnings,
+      scopeSignature: scopeSignature(job.quote),
       ceilingBags,
       council: councilTotals[index],
       councilLines: council.lines,

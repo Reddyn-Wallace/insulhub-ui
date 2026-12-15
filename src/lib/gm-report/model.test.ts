@@ -130,26 +130,53 @@ it("treats placeholders as text only and subtracts fixed costs in an empty forec
   expect(s.upcoming[0].pnl.profit).toBe(-15000);
   expect(s.pipeline.sqm).toBe(0);
 });
-it("keeps ceiling usage estimated, respects zero actual bags and flags missing inputs", () => {
+it("compares and prices mixed installed jobs without counting ceiling bags twice", () => {
   const j = {
     ...job,
     quote: { ...job.quote, ceiling: { SQM: 20, c_bagCount: 3 } },
-    installerChecksheet: { complete: true, actualBags: 0 },
+    installerChecksheet: { complete: true, budgetBags: 15, actualBags: 12, ceilingInstall_bagsInstalled: 4 },
   };
   const s = build([j]);
-  expect(s.current.pnl.wallCogs).toBe(0);
-  expect(s.current.pnl.ceilingCogs).toBe(6000);
-  expect(s.current.estimated).toBe(true);
-  const missing = build([
-    {
-      ...job,
-      installerChecksheet: {
-        complete: true,
-        actualBags: null as unknown as number,
-      },
-    },
-  ]);
-  expect(missing.issues.join(" ")).toContain("bag");
+  expect(s.current.rows[0]).toMatchObject({
+    actualTotalBags: 12, budgetTotalBags: 13, wallBags: 8, ceilingBags: 4, estimated: false,
+  });
+  expect(s.current.pnl).toMatchObject({ wallCogs: 8000, ceilingCogs: 8000 });
+});
+it("retains total usage when ceiling is blank and flags zero or inconsistent ceiling counts", () => {
+  const mixed = {
+    ...job,
+    quote: { ...job.quote, ceiling: { SQM: 20, c_bagCount: 3 } },
+  };
+  const withBags = (actualBags: number, ceilingInstall_bagsInstalled: number | null) => build([{
+    ...mixed,
+    installerChecksheet: { complete: true, actualBags, ceilingInstall_bagsInstalled },
+  }]);
+  const absent = withBags(2, null);
+  expect(absent.current.rows[0]).toMatchObject({ actualTotalBags: 2, wallBags: 0, ceilingBags: 2, estimated: true });
+  expect(absent.current.rows[0].usageWarnings).toContain("Ceiling usage missing");
+  expect(absent.current.pnl).toMatchObject({ wallCogs: 0, ceilingCogs: 4000 });
+  expect(withBags(2, 0).current.rows[0].usageWarnings).toContain("Zero ceiling bags recorded for quoted ceiling work");
+  const inconsistent = withBags(2, 3);
+  expect(inconsistent.current.rows[0]).toMatchObject({ actualTotalBags: 2, wallBags: null, ceilingBags: null });
+  expect(inconsistent.issues.join(" ")).toContain("Ceiling bags exceed total bags");
+  expect(withBags(0, null).current.pnl.ceilingCogs).toBe(0);
+});
+it("allocates the confirmed mixed-job breakdown across visits without adding bags", () => {
+  const j = {
+    ...job,
+    quote: { ...job.quote, ceiling: { SQM: 20, c_bagCount: 4 } },
+    installerChecksheet: { complete: true, actualBags: 12, ceilingInstall_bagsInstalled: 4 },
+  };
+  const split = {
+    ...initialSplit(j),
+    visits: [
+      { id: "first", date: "2026-11-10", percent: 50, state: "completed" as const, actualBags: 3 },
+      { id: "second", date: "2026-11-17", percent: 50, state: "completed" as const },
+    ],
+  };
+  const s = build([j], { a: split });
+  expect(s.current.rows[0]).toMatchObject({ actualTotalBags: 3, budgetTotalBags: 7, wallBags: 2, ceilingBags: 1, estimated: true });
+  expect(s.upcoming[0].rows[0]).toMatchObject({ actualTotalBags: 9, budgetTotalBags: 7, wallBags: 6, ceilingBags: 3, estimated: true });
 });
 it("keeps planned past visits out of earned revenue and includes both booking statuses in forecast", () => {
   const planned = {
@@ -217,7 +244,7 @@ it("does not silently discard wall costs when a mixed job is missing wall area",
     },
   };
   const s = build([mixed]);
-  expect(s.current.pnl.wallCogs).toBe(8000);
+  expect(s.current.pnl).toMatchObject({ wallCogs: 5000, ceilingCogs: 6000 });
   expect(s.issues.join(" ")).toContain("Wall area");
 });
 it("uses explicitly recorded actual bags for a completed split visit even before the final job checksheet", () => {

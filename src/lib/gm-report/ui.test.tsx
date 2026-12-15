@@ -360,9 +360,9 @@ it("shows compact install and sales cards and a completed-only weekly P&L", asyn
   expect(
     screen.getAllByText("12 Test Street, Wellington", { exact: true }),
   ).toHaveLength(2);
-  expect(screen.getByText("Bag variance: −2")).toBeTruthy();
+  expect(screen.getByText("Bags: 8 used / 12 budgeted · 4 under")).toBeTruthy();
   expect(
-    screen.queryByText(/budgeted|8 used|COGS — wall|COGS — ceiling/),
+    screen.queryByText(/COGS — wall|COGS — ceiling/),
   ).toBeNull();
   const cogsInfo = screen.getByRole("button", {
     name: "COGS details",
@@ -370,11 +370,11 @@ it("shows compact install and sales cards and a completed-only weekly P&L", asyn
   const description = document.getElementById(
     cogsInfo.getAttribute("aria-describedby")!,
   );
-  expect(description?.textContent).toMatch(/12% of revenue.*10 bags/);
+  expect(description?.textContent).toMatch(/10% of revenue.*8 bags/);
   expect(description?.hidden).toBe(true);
   fireEvent.mouseEnter(cogsInfo);
   expect(screen.getByRole("tooltip").textContent).toMatch(
-    /12% of revenue.*10 bags/,
+    /10% of revenue.*8 bags/,
   );
   fireEvent.keyDown(document, { key: "Escape" });
   expect(screen.queryByRole("tooltip")).toBeNull();
@@ -386,7 +386,7 @@ it("shows compact install and sales cards and a completed-only weekly P&L", asyn
   expect(screen.getByRole("tooltip")).toBeTruthy();
   fireEvent.pointerDown(document.body);
   expect(screen.queryByRole("tooltip")).toBeNull();
-  expect(screen.getByText("$120", { exact: true })).toBeTruthy();
+  expect(cogsInfo.closest("dt")?.nextElementSibling?.textContent).toBe("$100");
   expect(screen.getByText(/Accepted Mon, 9 Nov/)).toBeTruthy();
   expect(
     screen.queryByText(
@@ -493,4 +493,21 @@ it("keeps the calendar's blue styling for split visits regardless of status", ()
       "border-l-blue-500 bg-blue-50",
     );
   }
+});
+
+it("shows the corrected finalised P&L while keeping original figures and commentary available", async () => {
+  current.status = "finalised";
+  current.finalisedAt = "2026-11-15T00:00:00.000Z";
+  current.commentary.profit = "Original management commentary";
+  const before = current.snapshot!.current;
+  current.materialCorrection = {
+    appliedAt: "2026-11-18T00:00:00.000Z",
+    week: { ...before, pnl: { ...before.pnl, profit: 123456 } },
+  };
+  render(<WeeklyGmReport />);
+  expect(await screen.findByText(/Material costs corrected on/)).toBeTruthy();
+  expect(screen.getByText("Show original finalised figures")).toBeTruthy();
+  expect(screen.getByDisplayValue("Original management commentary")).toBeTruthy();
+  expect(screen.getByText("$1,234.56")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Refresh data" })).toBeNull();
 });
