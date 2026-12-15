@@ -31,7 +31,7 @@ const job = {
     installDate: "2026-11-10T00:00:00Z",
     installStatus: "INSTALLED_AS_QUOTED",
   },
-  installerChecksheet: { complete: true, actualBags: 27 },
+  installerChecksheet: { complete: true, actualBags: 27, ceilingInstall_bagsInstalled: 8 },
 };
 const future = {
   ...job,
@@ -176,7 +176,11 @@ function report(week) {
       if (width < 500) await cogsInfo.tap();
       else await cogsInfo.hover();
       await cogsTooltip.waitFor();
-      assert.equal(await cogsTooltip.innerText(), "10.5% of revenue · 35 bags");
+      // The 27 recorded bags already include 8 ceiling bags: 19 × $31 + 8 × $27.
+      assert.equal(await cogsTooltip.innerText(), "8.1% of revenue · 27 bags");
+      const delivered = page.getByRole("region", { name: /Calendar for week of/ }).first();
+      await delivered.getByText("Bags: 27 used / 33 budgeted · 6 under", { exact: true }).waitFor();
+      await delivered.getByText("19 wall + 8 ceiling", { exact: true }).waitFor();
       await page.keyboard.press("Escape");
       await cogsTooltip.waitFor({ state: "hidden" });
       const schedules = page.getByRole("region", { name: /Calendar for week of/ });
