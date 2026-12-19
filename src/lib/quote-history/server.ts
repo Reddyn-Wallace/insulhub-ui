@@ -26,7 +26,7 @@ export function quoteHistoryRepository() {
 }
 
 type Actor = { id: string; name: string };
-type JobRead = { snapshot: QuoteSnapshot | null; actor: Actor };
+type JobRead = { recipient?: string; snapshot: QuoteSnapshot | null; actor: Actor };
 type State = { revision: number; quote_fields: QuoteSnapshot | null; pending_at: Date | null; last_send_hash: string | null };
 type EventRow = { id: string; kind: QuoteEventKind; revision: number; occurred_at: Date; actor_name: string | null; total: string | null; changes: QuoteEvent["changes"] };
 type TrackedSendRow = EventRow & { likely_open_count: number | null; last_likely_open_at: Date | null };
@@ -40,7 +40,7 @@ export async function readQuoteHistoryJob(token: string, id: string): Promise<Jo
     method: "POST", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(8000),
     headers: { "content-type": "application/json", "x-access-token": token },
     body: JSON.stringify({
-      query: `query QuoteHistoryJob($_id:ObjectId!){me{_id firstname lastname} job(_id:$_id){_id stage sitePlanNotes quote{${QUOTE_HISTORY_FIELDS}}}}`,
+      query: `query QuoteHistoryJob($_id:ObjectId!){me{_id firstname lastname} job(_id:$_id){_id stage sitePlanNotes client{contactDetails{email}} quote{${QUOTE_HISTORY_FIELDS}}}}`,
       variables: { _id: id },
     }),
   });
@@ -55,6 +55,7 @@ export async function readQuoteHistoryJob(token: string, id: string): Promise<Jo
   if (!("quote" in job) || typeof job.stage !== "string") throw new ControlError("Could not verify current quote.", 503);
   return {
     snapshot: snapshotQuote(job),
+    recipient: String(record(record(job.client).contactDetails).email || "").trim().toLowerCase(),
     actor: { id: me._id, name: [me.firstname, me.lastname].filter(value => typeof value === "string").join(" ").trim() || me._id },
   };
 }
@@ -276,7 +277,7 @@ export class QuoteHistoryRepository {
       if (trackEmail) {
         try {
           const token = randomUUID();
-          await client.query("INSERT INTO crm_quote_email_tracking(token) VALUES ($1)", [token]);
+          await client.query("INSERT INTO crm_quote_email_tracking(token,recipient) VALUES ($1,$2)", [token,before.recipient || ""]);
           emailToken = token;
         } catch {
           console.warn("Quote email open tracking could not be prepared.");

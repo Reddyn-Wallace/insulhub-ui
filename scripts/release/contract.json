@@ -1,5 +1,7 @@
 {
   "routes": [
+    "/api/gmail/route",
+    "/api/cron/gmail/route",
     "/api/release/route",
     "/api/jobs/[id]/installation-splits/route",
     "/api/installation-splits/route",
@@ -51,6 +53,9 @@
     "/api/gm-reports/[week]/route"
   ],
   "tests": [
+    "src/lib/gmail/sync.test.ts",
+    "src/lib/gmail/store.test.ts",
+    "src/lib/gmail/extension.test.ts",
     "src/lib/awaiting-completion-ui.test.tsx",
     "src/lib/calendar/weather.test.ts",
     "src/lib/calendar/weather-route.test.ts",

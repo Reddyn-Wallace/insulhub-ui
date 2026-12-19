@@ -1,0 +1,133 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: #183947;
+  background: #f5f8fa;
+  font: 14px/1.5 system-ui;
+  overflow-wrap: anywhere;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #193b4a;
+  color: white;
+  padding: 14px 18px;
+}
+header strong {
+  font-size: 20px;
+  letter-spacing: -0.7px;
+}
+header span {
+  color: #ff994e;
+}
+header button {
+  background: #315362;
+  color: white;
+  border: 0;
+}
+main,
+footer {
+  padding: 18px;
+}
+footer {
+  padding-top: 0;
+  font-size: 12px;
+}
+h1 {
+  font-size: 21px;
+  line-height: 1.22;
+  margin: 9px 0 5px;
+}
+h2 {
+  font-size: 15px;
+  margin: 0 0 8px;
+}
+p {
+  margin: 5px 0 12px;
+}
+small {
+  display: block;
+  font-size: 12px;
+  color: #496775;
+}
+a {
+  color: #155b6c;
+}
+section {
+  background: white;
+  border-radius: 14px;
+  padding: 16px;
+  border: 1px solid #dfe8ec;
+  margin: 12px 0;
+  box-shadow: 0 2px 5px #1b3a4b06;
+}
+b {
+  display: inline-block;
+  background: #e0f3ec;
+  color: #176049;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+nav {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 8px;
+  margin: 14px 0;
+}
+input,
+button,
+nav a,
+.primary {
+  display: block;
+  border-radius: 9px;
+  padding: 10px 12px;
+  font: 600 13px system-ui;
+  cursor: pointer;
+  border: 1px solid #cddce1;
+  color: #1b4050;
+  background: white;
+  text-decoration: none;
+  text-align: center;
+}
+button:hover,
+nav a:hover {
+  background: #e6f3f5;
+  color: #143949;
+}
+.primary {
+  background: #193b4a;
+  color: white;
+  width: 100%;
+  margin-top: 12px;
+}
+input {
+  width: 100%;
+  text-align: left;
+  cursor: text;
+  font-weight: 400;
+  margin: 10px 0;
+}
+button.option {
+  text-align: left;
+  width: 100%;
+  margin: 8px 0;
+  padding: 14px;
+}
+button.option small {
+  font-weight: 400;
+  margin-top: 5px;
+}
+.warning {
+  color: #97372c;
+}
+.quiet {
+  background: transparent;
+  border: 0;
+  text-decoration: underline;
+  padding-left: 0;
+  color: #416476;
+}

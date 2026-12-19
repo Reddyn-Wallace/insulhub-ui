@@ -23,6 +23,7 @@ const assert = require('node:assert/strict');
    if(url.origin!==base || url.pathname==='/sw.js')return route.abort();
    if(!url.pathname.startsWith('/api/'))return route.continue();
    if(url.pathname==='/api/settings/partners/job-status')return json({jobs:[]});
+   if(url.pathname==='/api/gmail'){assert.deepEqual(req.postDataJSON(),{action:'history',job:id});return json({messages:[]});}
    if(req.method()==='POST'){
     assert.equal(url.pathname,`/api/jobs/${id}/sms`);assert.equal(req.postDataJSON().action,'check','History must never submit a send');checks++;smsStatus='delivered';return json({message:{id:records()[0].id,status:smsStatus}});
    }

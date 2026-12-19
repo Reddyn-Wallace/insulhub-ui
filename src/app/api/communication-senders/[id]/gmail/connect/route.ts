@@ -39,12 +39,14 @@ export async function GET(
 
   const origin = new URL(request.url).origin;
   const redirectUri = `${origin}/api/communication-senders/gmail/callback`;
-  const state = await createGmailState(id, me._id);
+  const state = await createGmailState(id, me._id, request.nextUrl.searchParams.get("sync") === "1");
   const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   url.searchParams.set("client_id", clientId);
   url.searchParams.set("redirect_uri", redirectUri);
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", GMAIL_OAUTH_SCOPE);
+  const sync = request.nextUrl.searchParams.get("sync") === "1";
+  url.searchParams.set("scope", sync ? GMAIL_OAUTH_SCOPE + " https://www.googleapis.com/auth/gmail.readonly" : GMAIL_OAUTH_SCOPE);
+  if (sync && sender.sender_value) url.searchParams.set("login_hint", String(sender.sender_value));
   url.searchParams.set("access_type", "offline");
   url.searchParams.set("prompt", "consent");
   url.searchParams.set("state", state);

@@ -38,4 +38,5 @@ CREATE TABLE IF NOT EXISTS crm_quote_email_opens (
   opened_at timestamptz NOT NULL,
   PRIMARY KEY (token, opened_at)
 );
+ALTER TABLE crm_quote_email_tracking ADD COLUMN IF NOT EXISTS recipient text NOT NULL DEFAULT '';
 COMMIT;

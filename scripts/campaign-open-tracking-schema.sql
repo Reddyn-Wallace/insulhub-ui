@@ -1,4 +1,5 @@
 ALTER TABLE campaign_recipients
+  ADD COLUMN IF NOT EXISTS provider_thread_id text NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS open_tracking_token uuid,
   ADD COLUMN IF NOT EXISTS likely_open_count integer NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS last_likely_open_at timestamptz,

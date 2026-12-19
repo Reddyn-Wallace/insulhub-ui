@@ -27,6 +27,7 @@ type CommunicationSender = {
   providerConfig: Record<string, string>;
   connectionStatus: string;
   connectedAt?: string | null;
+  syncActive?: boolean; syncError?: string;
   isDefault: boolean;
   isActive: boolean;
   lastTestedAt?: string | null;
@@ -197,7 +198,14 @@ export default function SettingsPage() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error || "Failed to load senders");
-      setSenders(json.senders || []);
+      const status = await fetch("/api/gmail", {
+        method:"POST", headers:{"x-access-token":token, "content-type":"application/json"},
+        body:JSON.stringify({action:"status"})
+      }).then(r=>r.ok?r.json():null).catch(()=>null);
+      setSenders((json.senders || []).map((s:CommunicationSender)=>{
+        const item=status?.accounts?.find((a:{sender_id:string})=>a.sender_id===s.id);
+        return {...s, syncActive:!!item, syncError:item?.last_error};
+      }));
     } catch (err) {
       setToast({ type: "error", text: err instanceof Error ? err.message : "Failed to load senders" });
     } finally {
@@ -436,7 +444,7 @@ export default function SettingsPage() {
     setEditSmsgatePassword("");
   }
 
-  async function connectGmail(sender: CommunicationSender) {
+  async function connectGmail(sender: CommunicationSender, sync = false) {
     if (!gmailConfigured) {
       setToast({ type: "error", text: "Gmail connection is not configured for this app yet. This needs one app-level Google OAuth setup, then users can connect Gmail with one click." });
       return;
@@ -449,7 +457,7 @@ export default function SettingsPage() {
     }
 
     try {
-      const res = await fetch(`/api/communication-senders/${sender.id}/gmail/connect`, {
+      const res = await fetch(`/api/communication-senders/${sender.id}/gmail/connect${sync ? "?sync=1" : ""}`, {
         headers: {
           "accept": "application/json",
           "x-access-token": token,
@@ -736,6 +744,17 @@ export default function SettingsPage() {
                         )}
                       </div>
                       <div className="flex flex-wrap gap-2 sm:justify-end">
+                        {sender.provider === "gmail" && sender.connectionStatus === "connected" && (
+                          <div className="max-w-xs text-xs text-slate-600">
+                          {sender.syncActive && !sender.syncError ? "Gmail sync on" :
+                            <button type="button" className="font-semibold text-teal-800 underline" onClick={() => connectGmail(sender, true)}>{sender.syncError || "Enable Gmail sync"}</button>}
+                          <p className="mt-1">Sync reads this mailbox and shares matched conversations with staff who can view the job.</p>
+                          {sender.syncActive && <button type="button" className="mt-1 underline" onClick={async()=>{
+                            const r=await fetch("/api/gmail",{method:"POST",headers:{"x-access-token":getToken()||"","content-type":"application/json"},body:JSON.stringify({action:"stop",sender:sender.id})});
+                            if(r.ok) await loadSenders(); else setToast({type:"error",text:"Could not pause sync."});
+                          }}>Stop sync</button>}
+                          </div>
+                        )}
                         {sender.provider === "gmail" && (
                           sender.connectionStatus === "connected" ? (
                             <button

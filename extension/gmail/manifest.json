@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "InsulHub for Gmail",
+  "version": "0.1.0",
+  "description": "See InsulHub job details and link customer conversations in Gmail.",
+  "minimum_chrome_version": "116",
+  "permissions": ["sidePanel"],
+  "host_permissions": ["https://mail.google.com/*", "https://insulhub-ui.vercel.app/*"],
+  "action": {
+    "default_title": "InsulHub"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://mail.google.com/*"],
+      "js": ["inbox.js"]
+    },
+    {
+      "matches": ["https://insulhub-ui.vercel.app/*"],
+      "js": ["crm.js"]
+    }
+  ]
+}

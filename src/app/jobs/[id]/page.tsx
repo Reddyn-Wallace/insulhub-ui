@@ -7,6 +7,7 @@ import {displayFollowupNotes} from '@/lib/dead-followups/note-display';
 
 import { invalidateCalendarPlanning } from "@/lib/calendar/cache";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import GmailHistory from "@/components/GmailHistory";
 import { useRouter, useParams, useSearchParams } from "next/navigation";
 import { gql } from "@/lib/graphql";
 import { loadJobDetail, recentJobDetail } from "@/lib/crm-read/detail";
@@ -2078,6 +2079,18 @@ export default function JobDetailPage() {
     });
   }
 
+  // Gmail links open the same editors and confirmation dialogs as the job page.
+  const gmailAction = useRef("");
+  useEffect(() => {
+    const action = searchParams.get("gmailAction");
+    if (!action || loading || job?._id !== id || gmailAction.current === id + action) return;
+    gmailAction.current = id + action;
+    if (action === "note") openSheet("addNote");
+    if (action === "dead" && !job.archivedAt && ["LEAD", "QUOTE"].includes(job.stage) && job.quote?.status !== "ACCEPTED") void saveLeadStatus("DEAD");
+    if (action === "archive" && !job.archivedAt) void archiveJob();
+    if (action === "quote" && job.quote) openQuoteSheet();
+  }, [id, job, loading, searchParams]);
+
   // ── Render ─────────────────────────────────────────────────────
   if (loading || (job && job._id !== id)) return (
     <div className="min-h-screen bg-gray-50">
@@ -2528,6 +2541,7 @@ export default function JobDetailPage() {
           {(phone || c?.email) && <button type="button" onClick={() => openSheet("legacyComms")} className="rounded-xl border border-gray-200 px-3 py-3 text-sm font-semibold text-gray-600">Legacy Comms</button>}
         </div>
 
+        <GmailHistory key={"gmail-"+id} job={id} />
         <JobCommunications key={id} messages={campaignCommunications} loading={loadingCampaignCommunications} error={communicationHistoryError} onRetry={() => void loadCampaignCommunications()} onCheckSms={checkSmsStatus} />
 
         {activeDetailTab === "job" ? (
