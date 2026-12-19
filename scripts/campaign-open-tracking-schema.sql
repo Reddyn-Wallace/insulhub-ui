@@ -6,6 +6,9 @@ ALTER TABLE campaign_recipients
   ADD COLUMN IF NOT EXISTS ambiguous_open_seen boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS follow_up_notes jsonb NOT NULL DEFAULT '[]'::jsonb;
 
+CREATE INDEX IF NOT EXISTS campaign_gmail_thread_idx ON campaign_recipients(provider_thread_id) WHERE status='sent';
+CREATE INDEX IF NOT EXISTS campaign_gmail_message_idx ON campaign_recipients(provider_message_id) WHERE status='sent';
+
 CREATE UNIQUE INDEX IF NOT EXISTS campaign_recipients_open_tracking_token_idx
   ON campaign_recipients (open_tracking_token)
   WHERE open_tracking_token IS NOT NULL;

@@ -78,7 +78,8 @@ export async function POST(req: NextRequest) {
       await save(b, id, { job, source: "Manual", contact }, mail, true);
       return reply({ thread: id, card, source: "Manual" });
     }
-    const { link, blocked } = await resolve(b, id, mail);
+    const { link, blocked, ignored } = await resolve(b, id, mail);
+    if (action === "open" && ignored) return reply({ thread: id, ignored: true });
     if (action === "open" && link) {
       const [card] = await crm.cards([link.job]);
       if (!card) return reply({ error: "You do not have access to the linked job." }, 403);

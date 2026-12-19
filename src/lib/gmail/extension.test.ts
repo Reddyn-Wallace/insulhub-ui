@@ -39,20 +39,18 @@ it("batches Gmail rows, formats NZ quotes and clears badges when switching accou
 it("renders job data as text and exposes existing job workflows", async () => {
   vi.useFakeTimers();
   document.body.innerHTML = '<button id="reload"></button><main></main>';
-  const sendMessage = vi
-    .fn()
-    .mockResolvedValue({
-      thread: "abcdef123",
-      source: "Campaign",
-      card: {
-        name: "<img src=x>",
-        id: "abcd",
-        address: "Karori",
-        status: "Quoted",
-        quote: "Q123",
-        total: 1234,
-      },
-    });
+  const sendMessage = vi.fn().mockResolvedValue({
+    thread: "abcdef123",
+    source: "Campaign",
+    card: {
+      name: "<img src=x>",
+      id: "abcd",
+      address: "Karori",
+      status: "Quoted",
+      quote: "Q123",
+      total: 1234,
+    },
+  });
   vi.stubGlobal("chrome", {
     runtime: { sendMessage },
     tabs: {

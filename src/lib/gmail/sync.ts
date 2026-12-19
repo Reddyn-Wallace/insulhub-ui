@@ -50,9 +50,9 @@ export async function profile(read: Reader, b: Box) {
 }
 export const validThread = (id: unknown): id is string =>
   typeof id === "string" && /^[a-f0-9]{6,32}$/i.test(id);
-export async function threadMail(read: Reader, b: Box, id: string) {
+export async function threadMail(read: Reader, b: Box, id: string, headersOnly = false) {
   if (!validThread(id)) throw Error("Invalid thread");
-  const data = await read<Thread>("threads/" + id + "?format=full");
+  const data = await read<Thread>("threads/" + id + (headersOnly ? "?format=metadata" : "?format=full"));
   if (data.id !== id) throw Error("Gmail thread mismatch");
   return data.messages
     .filter((m) => m.threadId === id)
@@ -109,8 +109,20 @@ export async function sync(row: Row) {
       await Promise.all(
         delta.ids.slice(i, i + 4).map(async (id) => {
           try {
+            const headers = await threadMail(read, b, id, true);
+            if (!headers.length) return;
+            const candidate = await resolve(b, id, headers);
+            if (candidate.ignored) return;
+            if (!candidate.link) {
+              // Formal quotes may have been dispatched outside Gmail. Check the confirmed
+              // recipient before fetching a message body to look for its unique tracking URL.
+              if (process.env.QUOTE_HISTORY_ENABLED === "false") return;
+              const recipients = JSON.stringify(headers.map((h) => h.contact));
+              const known = await sql`SELECT 1 FROM crm_quote_email_tracking
+               WHERE send_event_id IS NOT NULL AND recipient IN (SELECT jsonb_array_elements_text(${recipients}::jsonb)) LIMIT 1`;
+              if (!known.length) return;
+            }
             const messages = await threadMail(read, b, id);
-            if (!messages.length) return;
             const { link } = await resolve(b, id, messages);
             if (link) await save(b, id, link, messages);
           } catch (err) {

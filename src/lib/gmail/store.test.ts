@@ -46,7 +46,7 @@ describe.skipIf(!process.env.JOB_EMAIL_TEST_DATABASE_URL)("Gmail PostgreSQL stor
     try {
       await pool.query("CREATE SCHEMA " + schema);
       await pool.query(
-        "CREATE TABLE campaigns(id uuid primary key,sender_id uuid,channel text);CREATE TABLE campaign_recipients(id uuid primary key,campaign_id uuid,status text,insulhub_job_id text,provider_message_id text,destination text);",
+        "CREATE TABLE campaigns(id uuid primary key,sender_id uuid,channel text,send_authorized_user_id text);CREATE TABLE campaign_recipients(id uuid primary key,campaign_id uuid,selected boolean,status text,insulhub_job_id text,provider_message_id text,destination text);",
       );
       for (const migration of ["job-email", "campaign-open-tracking", "quote-history"]) {
         const ddl = await readFile("scripts/" + migration + "-schema.sql", "utf8");
@@ -54,7 +54,7 @@ describe.skipIf(!process.env.JOB_EMAIL_TEST_DATABASE_URL)("Gmail PostgreSQL stor
         await pool.query(ddl);
       }
       query.mockImplementation(async (q, params) => (await pool.query(q, params)).rows);
-      await pool.query("INSERT INTO campaigns VALUES ($1,$2,'email')", [campaign, sender]);
+      await pool.query("INSERT INTO campaigns VALUES ($1,$2,'email','owner')", [campaign, sender]);
       await pool.query(
         "INSERT INTO campaign_recipients(id,campaign_id,status,insulhub_job_id,provider_thread_id,destination) VALUES($1,$2,'sent','job1',$3,$4)",
         [randomUUID(), campaign, id, customer],

@@ -277,7 +277,7 @@ export class QuoteHistoryRepository {
       if (trackEmail) {
         try {
           const token = randomUUID();
-          await client.query("INSERT INTO crm_quote_email_tracking(token,recipient) VALUES ($1,$2)", [token,before.recipient || ""]);
+          await client.query("INSERT INTO crm_quote_email_tracking(token,recipient,quote_number) VALUES ($1,$2,$3)", [token,before.recipient || "",String(before.snapshot?.quoteNumber||"")]);
           emailToken = token;
         } catch {
           console.warn("Quote email open tracking could not be prepared.");

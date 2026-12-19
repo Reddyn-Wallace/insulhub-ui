@@ -39,4 +39,6 @@ CREATE TABLE IF NOT EXISTS crm_quote_email_opens (
   PRIMARY KEY (token, opened_at)
 );
 ALTER TABLE crm_quote_email_tracking ADD COLUMN IF NOT EXISTS recipient text NOT NULL DEFAULT '';
+ALTER TABLE crm_quote_email_tracking ADD COLUMN IF NOT EXISTS quote_number text NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS crm_quote_recipient_idx ON crm_quote_email_tracking(recipient) WHERE send_event_id IS NOT NULL;
 COMMIT;

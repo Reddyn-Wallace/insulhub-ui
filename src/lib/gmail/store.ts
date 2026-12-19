@@ -32,7 +32,7 @@ export async function links(b: Box, ids: string[], messages: Parsed[] = []) {
         OR rfc_message_id IN (SELECT jsonb_array_elements_text(${refs}::jsonb)))
     UNION ALL
     SELECT r.provider_thread_id,r.insulhub_job_id,r.destination,'Campaign',2 FROM campaign_recipients r JOIN campaigns c ON c.id=r.campaign_id
-      WHERE c.sender_id=${b.sender} AND c.channel='email' AND r.status='sent'
+      WHERE c.sender_id=${b.sender} AND (c.send_authorized_user_id=${b.owner} OR c.send_authorized_user_id IS NULL) AND c.channel='email' AND r.status='sent'
       AND (r.provider_thread_id=ANY(string_to_array(${threads},',')) OR r.provider_message_id=ANY(string_to_array(${gmailIds},',')))
     ORDER BY priority`;
   const result = new Map<string, Anchor[]>();
@@ -46,15 +46,25 @@ export async function links(b: Box, ids: string[], messages: Parsed[] = []) {
 }
 export async function resolve(b: Box, thread: string, messages: Parsed[]) {
   const matches = (await links(b, [thread], messages)).get(thread) || [];
-  if (matches[0]?.source === "Ignored") return { link: null, blocked: true };
+  if (matches[0]?.source === "Ignored") return { link: null, blocked: true, ignored: true };
   const tokens = messages.flatMap((m) => m.tokens);
-  if (tokens.length && matches[0]?.source !== "Manual") {
+  const numbers = messages.flatMap((m) =>
+    Array.from(m.subject.matchAll(/\bquote\s*(?:number|no\.?)?\s*[:#-]?\s*([\w-]*\d[\w-]*)\b/gi), (v) =>
+      v[1].toLowerCase(),
+    ),
+  );
+  if (
+    (tokens.length || numbers.length) &&
+    matches[0]?.source !== "Manual" &&
+    process.env.QUOTE_HISTORY_ENABLED !== "false"
+  ) {
     const quotes = await sql`SELECT e.job_id,t.recipient AS contact,'Quote' AS source
       FROM crm_quote_email_tracking t JOIN crm_quote_history_events e ON e.id=t.send_event_id
-      WHERE t.token::text=ANY(string_to_array(${tokens.join(",")},',')) AND e.kind='send'`;
+      WHERE (t.token::text=ANY(string_to_array(${tokens.join(",")},',')) OR
+        lower(t.quote_number)=ANY(string_to_array(${numbers.join(",")},','))) AND e.kind='send' `;
     matches.push(...quotes.map(anchor).filter((a) => messages.some((m) => m.contact === a.contact)));
   }
-  return { link: decide(matches, messages), blocked: !!matches.length };
+  return { link: decide(matches, messages), blocked: !!matches.length, ignored: false };
 }
 export async function save(b: Box, thread: string, choice: Anchor, messages: Parsed[], manual = false) {
   if (manual) {

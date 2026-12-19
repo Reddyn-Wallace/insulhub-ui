@@ -88,13 +88,11 @@ it("validates Gmail IDs and rejects an unexpected account", async () => {
 });
 it("never skips a page of changes or fetches a thread twice within a page", async () => {
   const item = { message: { threadId: id } };
-  const read = vi
-    .fn()
-    .mockResolvedValue({
-      historyId: "9007199254740999",
-      history: [{ id: "22", messagesAdded: [item, item] }],
-      nextPageToken: "more",
-    });
+  const read = vi.fn().mockResolvedValue({
+    historyId: "9007199254740999",
+    history: [{ id: "22", messagesAdded: [item, item] }],
+    nextPageToken: "more",
+  });
   expect(await changes(read, "21", new Date())).toEqual({ ids: [id], next: "22", complete: false });
 });
 it("recovers from an expired cursor but propagates retryable errors", async () => {
@@ -123,4 +121,58 @@ it("projects CRM stages without exposing metadata", () => {
   expect(jobCard({ ...base, stage: "COMPLETED", installation: { installDate: "2026-11-20" } }).status).toBe(
     "Completed",
   );
+});
+
+it("only links a formal quote when its recipient matches", async () => {
+  const item = { ...mail, subject: "Re: Quote #Q12345" };
+  for (const contact of [customer, "someone@example.test"]) {
+    m.sql.mockResolvedValueOnce([]).mockResolvedValueOnce([{ job_id: "formal", source: "Quote", contact }]);
+    const result = await resolve(b, id, [item]);
+    expect(result.link?.job).toBe(contact === customer ? "formal" : undefined);
+  }
+});
+
+it.each([1, 2, 0])("automatically links only one exact active customer match (found %i)", async (count) => {
+  m.user.mockResolvedValue({ me: { _id: b.owner } });
+  m.sql
+    .mockResolvedValueOnce([
+      {
+        id: b.sender,
+        sender_value: b.mailbox,
+        owner_user_id: b.owner,
+        provider_access_token: "fixture",
+        provider_token_expires_at: "2099-01-01",
+      },
+    ])
+    .mockResolvedValue([]);
+  const cards = Array.from({ length: count }, (_, i) => ({
+    _id: String(i).repeat(24),
+    stage: "QUOTE",
+    jobNumber: i + 1,
+    client: { contactDetails: { email: customer } },
+  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      Response.json(
+        url.includes("profile")
+          ? { emailAddress: b.mailbox, historyId: "22" }
+          : url.includes("/threads/")
+            ? { id, messages: [raw()] }
+            : { data: { jobs: { total: count, results: cards } } },
+      ),
+    ),
+  );
+  const res = await POST(
+    new NextRequest("https://example.test/api/gmail", {
+      method: "POST",
+      headers: { "x-access-token": "fixture" },
+      body: JSON.stringify({ action: "open", mailbox: b.mailbox, thread: id }),
+    }),
+  );
+  expect(res.status).toBe(200);
+  const data = await res.json();
+  if (count === 1) expect(data.card.id).toBe(cards[0]._id);
+  else expect(data.cards).toHaveLength(count);
+  expect(JSON.stringify(m.sql.mock.calls).includes("INSERT INTO gmail_links")).toBe(count === 1);
 });
