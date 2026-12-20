@@ -4,6 +4,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 const state = vi.hoisted(() => ({ push: vi.fn(), job: {} as any, planning: {} as any, confirmation: null as any, failConsent: false, calls: [] as string[] }));
 vi.mock("next/navigation", () => ({ useRouter: () => state, useParams: () => ({ id: "69ea7a15a5185b0a06d7615e" }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/lib/graphql", () => ({ gql: vi.fn(async (query: string, variables: any) => {
+  if (query.includes("mutation UpdateJobNotes")) {
+    state.job = { ...state.job, notes: variables.input.notes };
+    return { updateJob: state.job };
+  }
   if (query.includes("mutation UpdateCouncilConsent")) {
     state.calls.push("consent");
     if (state.failConsent) throw new Error("Consent save failed");
@@ -38,6 +42,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 it("saves N/A on ticking the council exception and enables the completion pack with no council files", async () => {
   render(<JobPage />);
   fireEvent.click(await screen.findByRole("checkbox", { name: /Council paperwork not required/ }));
+  expect(screen.queryByText("Feedback call")).toBeNull();
   await waitFor(() => expect(state.job.council.consentNumber).toBe("N/A"));
   await waitFor(() => expect(state.planning.councilApprovalNA).toBe(true));
   expect(await screen.findByRole("button", { name: "Send completion pack" })).toBeTruthy();
@@ -120,4 +125,21 @@ it("shows invoice failures inside the open confirmation sheet", async () => {
   fireEvent.click(screen.getAllByRole("button", { name: "Create final invoice" })[1]);
   expect(await screen.findByRole("alert")).toHaveProperty("textContent", "Xero API request failed: Unauthorized");
   expect(screen.getByRole("heading", { name: "Create Final Invoice in Xero" })).toBeTruthy();
+});
+
+it("logs customer feedback from the completed checklist without changing stage", async () => {
+  state.job.stage = "COMPLETED";
+  vi.stubGlobal("localStorage", { getItem: (key: string) => key === "me" ? '{"firstname":"Olivia"}' : key === "token" ? "test" : null });
+  render(<JobPage />);
+  fireEvent.click(await screen.findByText("Log call"));
+  fireEvent.change(screen.getByLabelText("Customer feedback"), { target: { value: "Great cleanup" } });
+  fireEvent.click(screen.getByText("Mark as called"));
+  const summary = await screen.findByText("✓ Called");
+  const details = summary.closest("details");
+  expect(details?.open).toBe(false);
+  fireEvent.click(summary);
+  expect(details?.open).toBe(true);
+  expect(details?.textContent).toContain("Great cleanup");
+  expect(state.job.notes).toContain("Feedback call: Spoke to customer - Olivia · Great cleanup");
+  expect(state.job.stage).toBe("COMPLETED");
 });

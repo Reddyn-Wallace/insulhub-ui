@@ -31,7 +31,7 @@
     "communication-ownership:migrate": "node scripts/communication-ownership-migrate.mjs",
     "test:job-communications-browser": "node scripts/job-communications-browser-smoke.cjs",
     "test:finance": "vitest run src/lib/finance",
-    "test:job-completion": "vitest run src/lib/job-completion*.test.* src/lib/awaiting-completion*.test.*",
+    "test:job-completion": "vitest run src/lib/feedback-call.test.tsx src/lib/job-completion*.test.* src/lib/awaiting-completion*.test.*",
     "test:site-plan-notes-browser": "node scripts/site-plan-notes-browser-smoke.cjs",
     "preview:dead-followups": "tsx scripts/dead-followups-preview.ts",
     "test:dead-followups": "vitest run src/lib/dead-followups",

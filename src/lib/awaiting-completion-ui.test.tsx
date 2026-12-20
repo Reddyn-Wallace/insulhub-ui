@@ -65,3 +65,13 @@ it("shows the latest note on undated jobs", async () => {
   expect(screen.queryByText(/Old status|Booked job note|pencilled/)).toBeNull();
   expect(screen.getAllByText("Latest note")).toHaveLength(1);
 });
+
+it("loads feedback status for completed jobs", async () => {
+  mocks.params = new URLSearchParams("stage=COMPLETED");
+  localStorage.setItem("token", "test");
+  render(<JobsPage />);
+  await screen.findByText("Completed customer");
+  expect(screen.getByText("Feedback call")).toBeTruthy();
+  expect(screen.getByText("To call")).toBeTruthy();
+  expect(mocks.requests).toContainEqual(expect.objectContaining({ stages: ["COMPLETED"], includeNotes: true }));
+});

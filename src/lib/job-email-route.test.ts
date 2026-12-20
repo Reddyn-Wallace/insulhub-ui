@@ -135,3 +135,15 @@ it.each(["another-person", null])("blocks sending from a connection owned by %s"
   expect((await POST(request(input), context)).status).toBe(400);
   expect(mocks.deliver).not.toHaveBeenCalled();
 });
+
+it("links the review safely and uses the connected sender signature once", async () => {
+  const url = "https://g.page/r/CaxkTWeFuuTFEAI/review";
+  const review = { ...input, templateTitle: "Google review · Feedback call" };
+  expect((await POST(request(review), context)).status).toBe(400);
+  expect(mocks.deliver).not.toHaveBeenCalled();
+  const result = await POST(request({ ...review, body: "Hi <Jane>, here: " + url }), context);
+  expect(result.status).toBe(200);
+  const html = mocks.deliver.mock.calls[0][0].trustedHtml.html;
+  expect(html).toBe('Hi &lt;Jane&gt;, <a href="' + url + '">here</a>.');
+  expect(rows[0].rendered_html).toBe(html + "<br><br><b>Sam</b>");
+});
