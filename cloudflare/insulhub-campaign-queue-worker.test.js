@@ -69,3 +69,25 @@ describe("campaign queue scheduler", () => {
   });
 
 });
+
+import worker from "./insulhub-campaign-queue-worker.js";
+import { vi } from "vitest";
+
+it("requests Gmail sync without following redirects on the deployed Workers runtime", async () => {
+  const tasks = [];
+  const requests = [];
+  vi.stubGlobal("fetch", async (url, init) => {
+    requests.push(new Request(url, init));
+    return new Response(null, { status: 302, headers: { location: "https://example.test/" } });
+  });
+  try {
+    await worker.scheduled({}, {
+      ...env, GMAIL_SYNC_ENABLED: "true",
+      CAMPAIGN_QUEUE_SCHEDULER: { getByName: () => ({ ensureInitialized: async () => {} }) },
+    }, { waitUntil: task => tasks.push(task) });
+    await expect(Promise.all(tasks)).rejects.toThrow("Gmail sync failed 302");
+    expect(requests.map(r => [r.url, r.redirect])).toEqual([["https://insulhub.test/api/cron/gmail", "manual"]]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
