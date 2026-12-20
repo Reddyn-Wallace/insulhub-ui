@@ -15,7 +15,7 @@ describe.skipIf(!process.env.CAMPAIGN_SMS_TEST_DATABASE_URL)('SMS campaign queue
     await pool.query(`CREATE SCHEMA ${schema}`);
     await pool.query(`CREATE TABLE campaigns (id uuid PRIMARY KEY,status text,channel text,sender_id uuid,send_authorized_user_id text,sent_at timestamptz,updated_at timestamptz);
       CREATE TABLE communication_senders (id uuid PRIMARY KEY,owner_user_id text,channel text,provider text,connection_status text,is_active boolean,provider_config jsonb);
-      CREATE TABLE campaign_recipients (id uuid PRIMARY KEY,campaign_id uuid,selected boolean,status text,failure_reason text DEFAULT '',provider_message_id text DEFAULT '',sent_at timestamptz,scheduled_at timestamptz,updated_at timestamptz,rendered_body text,contact_name text,job_number int,destination text);`);
+      CREATE TABLE campaign_recipients (id uuid PRIMARY KEY,campaign_id uuid,selected boolean,status text,failure_reason text DEFAULT '',provider_thread_id text,provider_message_id text DEFAULT '',sent_at timestamptz,scheduled_at timestamptz,updated_at timestamptz,rendered_body text,contact_name text,job_number int,destination text);`);
     db.query.mockImplementation(async (sql, values) => (await pool.query(sql, values)).rows);
   });
   beforeEach(async () => {

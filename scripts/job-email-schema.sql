@@ -36,3 +36,40 @@ ALTER TABLE job_email_messages
 CREATE UNIQUE INDEX IF NOT EXISTS job_email_messages_open_tracking_token_idx
   ON job_email_messages (open_tracking_token)
   WHERE open_tracking_token IS NOT NULL;
+
+-- Mailbox + owner scope survives sender edits and prevents cross-account thread matches.
+CREATE TABLE IF NOT EXISTS gmail_sync (
+  sender_id uuid PRIMARY KEY,
+  owner_id text NOT NULL,
+  mailbox text NOT NULL,
+  cursor_id text NOT NULL,
+  activated_at timestamptz NOT NULL DEFAULT now(),
+  checkpoint timestamptz NOT NULL DEFAULT now(),
+  lease_until timestamptz,
+  last_error text
+);
+CREATE TABLE IF NOT EXISTS gmail_links (
+  mailbox text NOT NULL,
+  owner_id text NOT NULL,
+  thread_id text NOT NULL,
+  job_id text,
+  contact text NOT NULL,
+  source text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (mailbox,owner_id,thread_id)
+);
+CREATE INDEX IF NOT EXISTS gmail_job_links ON gmail_links(job_id);
+CREATE TABLE IF NOT EXISTS gmail_messages (
+  mailbox text NOT NULL,
+  owner_id text NOT NULL,
+  thread_id text NOT NULL,
+  message_id text NOT NULL,
+  rfc_id text NOT NULL,
+  sent_at timestamptz NOT NULL,
+  outgoing boolean NOT NULL,
+  subject text NOT NULL,
+  body text NOT NULL,
+  PRIMARY KEY (mailbox,owner_id,message_id),
+  FOREIGN KEY (mailbox,owner_id,thread_id) REFERENCES gmail_links(mailbox,owner_id,thread_id)
+);
+CREATE INDEX IF NOT EXISTS gmail_messages_thread ON gmail_messages(mailbox,owner_id,thread_id,sent_at);

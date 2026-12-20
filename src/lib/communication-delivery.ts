@@ -395,7 +395,7 @@ async function sendGmail(input: DeliveryMessage): Promise<DeliveryResult> {
   };
 }
 
-async function getGmailAccess(input: ConnectionTestInput | DeliveryMessage) {
+export async function getGmailAccess(input: ConnectionTestInput | DeliveryMessage) {
   let token = input.accessToken || (input.strictGmailConnection ? "" : process.env.GMAIL_SEND_ACCESS_TOKEN?.trim()) || "";
   let refreshed: Awaited<ReturnType<typeof refreshGmailToken>> = null;
   if (!token || !tokenIsFresh(input.tokenExpiresAt)) {

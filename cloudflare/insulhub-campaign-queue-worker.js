@@ -166,6 +166,14 @@ const worker = {
     // The legacy one-minute Cron Trigger is now a cheap Cloudflare-only safety
     // check. It never contacts Neon after the scheduler has been initialized.
     ctx.waitUntil(scheduler(env).ensureInitialized());
+    if (env.GMAIL_SYNC_ENABLED === "true" && env.CRON_SECRET) {
+      const url = new URL("/api/cron/gmail", queueEndpoint(env));
+      ctx.waitUntil(fetch(url, {
+        headers: { authorization: "Bearer " + env.CRON_SECRET }, redirect: "error",
+      }).then(response => {
+        if (!response.ok) throw new Error("Gmail sync failed " + response.status);
+      }));
+    }
   },
 };
 

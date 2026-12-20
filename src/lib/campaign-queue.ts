@@ -314,6 +314,7 @@ export async function processCampaignQueue(id: string, actorUserId?: string): Pr
       SET
         status = ${result.ok ? "sent" : "failed"},
         provider_message_id = ${result.providerMessageId || ""},
+        provider_thread_id = ${result.providerThreadId || ""},
         sent_at = ${result.ok ? new Date().toISOString() : null},
         failure_reason = ${result.failureReason || ""},
         updated_at = now()

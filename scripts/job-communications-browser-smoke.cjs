@@ -23,6 +23,12 @@ const assert = require('node:assert/strict');
    if(url.origin!==base || url.pathname==='/sw.js')return route.abort();
    if(!url.pathname.startsWith('/api/'))return route.continue();
    if(url.pathname==='/api/settings/partners/job-status')return json({jobs:[]});
+   if(url.pathname==='/api/gmail'){
+    const input=req.postDataJSON();
+    if(input.action==='status'){assert.deepEqual(input,{action:'status'});return json({accounts:[]});}
+    assert.deepEqual(input,{action:'history',job:id});
+    return json({messages:[{thread_id:'abcdef12',message_id:'ff123456',author:'sophie@example.test',subject:'Access on Thursday',sent_at:'2026-09-08T01:00:00Z',body:'Please use the side gate.',outgoing:false}]});
+   }
    if(req.method()==='POST'){
     assert.equal(url.pathname,`/api/jobs/${id}/sms`);assert.equal(req.postDataJSON().action,'check','History must never submit a send');checks++;smsStatus='delivered';return json({message:{id:records()[0].id,status:smsStatus}});
    }
@@ -34,6 +40,8 @@ const assert = require('node:assert/strict');
    return json({rows:[],planning:[],settings:{},senders:[]});
   });
   await page.goto(`${base}/jobs/${id}`);
+  await page.locator('summary').filter({hasText:'Access on Thursday'}).click();
+  await expect(page.getByText('Please use the side gate.',{exact:true})).toBeVisible();
   await expect(page.getByRole('alert').filter({hasText:/Could not/})).toContainText(/Could not/);
   await expect(page.getByRole('button',{name:'💬 Text',exact:true})).toBeEnabled();
   await page.getByRole('button',{name:'Try again'}).click();

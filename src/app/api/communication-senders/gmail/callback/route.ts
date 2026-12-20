@@ -1,3 +1,4 @@
+import { gmail, profile } from "@/lib/gmail/sync";
 import { consumeGmailState, GMAIL_STATE_COOKIE, GMAIL_STATE_PATH } from "@/lib/communication-oauth-state";
 import { NextRequest, NextResponse } from "next/server";
 import { fetchGmailSignature, testCommunicationConnection } from "@/lib/communication-delivery";
@@ -75,6 +76,14 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  let cursor = "";
+  if (state.startsWith("sync.")) {
+    try {
+      cursor = await profile(gmail(body.access_token), { sender: senderId, owner: grant.owner_user_id, mailbox: stringValue(sender.sender_value).trim().toLowerCase() });
+    } catch {
+      return settingsRedirect(request, { connectError: "Select this sender’s Google account and allow Gmail read access." });
+    }
+  }
   const expiresIn = typeof body.expires_in === "number" ? body.expires_in : Number(body.expires_in || 3600);
   const refreshToken = typeof body.refresh_token === "string" ? body.refresh_token : "";
   if (!refreshToken) return settingsRedirect(request, { connectError: "Google did not grant offline access. Reconnect and approve access." });
@@ -130,6 +139,12 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  if (cursor) {
+    await overlaySql`INSERT INTO gmail_sync(sender_id,owner_id,mailbox,cursor_id)
+      VALUES(${senderId},${grant.owner_user_id},${connectedEmail.trim().toLowerCase()},${cursor})
+      ON CONFLICT(sender_id) DO UPDATE SET owner_id=excluded.owner_id,mailbox=excluded.mailbox,
+        cursor_id=excluded.cursor_id,checkpoint=now(),activated_at=now(),lease_until=NULL,last_error=NULL`;
+  }
   return settingsRedirect(request, signatureResult.ok
     ? { connected: "gmail", signature: signatureResult.signature ? "synced" : "empty" }
     : { connected: "gmail", signature: "sync_failed" }
