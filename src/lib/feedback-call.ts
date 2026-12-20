@@ -1,3 +1,4 @@
+import { isInstalled } from "./awaiting-completion";
 import { gql } from "@/lib/graphql";
 import { UPDATE_JOB_NOTES } from "@/lib/mutations";
 
@@ -22,10 +23,10 @@ export async function recordCall(id: string, previous: string | undefined, feedb
   const entry = `${date} - Feedback call: Spoke to customer - ${caller}${text ? " · " + text : ""}`;
 
   // The CRM replaces the entire notes field. Re-read before appending to a long-open job.
-  const { job } = await gql<{job: {stage: string; notes?: string}}>(
-    "query FeedbackCallJob($_id: ObjectId!) { job(_id: $_id) { stage notes } }", { _id: id }
+  const { job } = await gql<{job: {installation?: {installStatus?: string} | null; notes?: string}}>(
+    "query FeedbackCallJob($_id: ObjectId!) { job(_id: $_id) { installation { installStatus } notes } }", { _id: id }
   );
-  if (job?.stage !== "COMPLETED") throw Error("This job is no longer completed. Refresh the page.");
+  if (!job || !isInstalled(job)) throw Error("Mark the job as installed before logging a feedback call.");
   if (lastEntry(job.notes) !== lastEntry(previous)) {
     if (job.notes && lastEntry(job.notes) === entry) return job.notes;
     throw Error("Another call was logged. Refresh to review it before saving.");

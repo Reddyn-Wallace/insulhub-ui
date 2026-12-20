@@ -12,7 +12,7 @@ it("appends the caller and feedback to fresh notes", async () => {
   vi.stubGlobal("localStorage", { getItem: () => JSON.stringify({ firstname: "Olivia", lastname: "O’Neill" }) });
   let notes = "Office note\n[INSTALL_META]\nstatus: confirmed\n[/INSTALL_META]";
   vi.mocked(gql).mockImplementation(async (_, variables) => {
-    if (!variables?.input) return { job: { stage: "COMPLETED", notes } };
+    if (!variables?.input) return { job: { installation: { installStatus: "INSTALLED_AS_QUOTED" }, notes } };
     notes = (variables.input as {notes: string}).notes;
     return { updateJob: { notes } };
   });
@@ -26,7 +26,7 @@ it("appends the caller and feedback to fresh notes", async () => {
 
 it("preserves feedback on failure and closes on success", async () => {
   const save = vi.fn().mockRejectedValueOnce(Error("Offline")).mockResolvedValueOnce(undefined);
-  render(<FeedbackCall phone="021 123" saving={false} onSave={save} />);
+  render(<FeedbackCall installed phone="021 123" saving={false} onSave={save} />);
   fireEvent.click(screen.getByText("Log call"));
   expect(screen.queryByRole("radio")).toBeNull();
   expect(screen.getByRole("link").getAttribute("href")).toBe("tel:021123");
@@ -37,4 +37,11 @@ it("preserves feedback on failure and closes on success", async () => {
   fireEvent.click(screen.getByText("Mark as called"));
   await screen.findByText("Log call");
   expect(save).toHaveBeenLastCalledWith("Loved it");
+});
+
+it("checks fresh install status even if a job has been completed", async () => {
+  vi.stubGlobal("localStorage", { getItem: () => '{"firstname":"Olivia"}' });
+  vi.mocked(gql).mockReset().mockResolvedValueOnce({ job: { stage: "COMPLETED", installation: null } });
+  await expect(recordCall("1", undefined, "")).rejects.toThrow("Mark the job as installed");
+  expect(gql).toHaveBeenCalledTimes(1);
 });

@@ -42,7 +42,9 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 it("saves N/A on ticking the council exception and enables the completion pack with no council files", async () => {
   render(<JobPage />);
   fireEvent.click(await screen.findByRole("checkbox", { name: /Council paperwork not required/ }));
-  expect(screen.queryByText("Feedback call")).toBeNull();
+  expect(screen.getByText("Feedback call")).toBeTruthy();
+  expect(screen.getByText("Available after installation")).toBeTruthy();
+  expect(screen.queryByText("Log call")).toBeNull();
   await waitFor(() => expect(state.job.council.consentNumber).toBe("N/A"));
   await waitFor(() => expect(state.planning.councilApprovalNA).toBe(true));
   expect(await screen.findByRole("button", { name: "Send completion pack" })).toBeTruthy();
@@ -127,8 +129,14 @@ it("shows invoice failures inside the open confirmation sheet", async () => {
   expect(screen.getByRole("heading", { name: "Create Final Invoice in Xero" })).toBeTruthy();
 });
 
-it("logs customer feedback from the completed checklist without changing stage", async () => {
-  state.job.stage = "COMPLETED";
+it.each([
+  ["INSTALLATION", "INSTALLED_AS_QUOTED"],
+  ["INVOICE", "INSTALLED_WITH_VARIATIONS_FROM_QUOTE"],
+  ["COMPLETED", "INSTALLED_AS_QUOTED"],
+])("logs feedback at %s after %s without changing stage", async (stage, installStatus) => {
+  state.job.stage = stage;
+  state.job.installation.installStatus = installStatus;
+  state.job.client.contactDetails.email = "customer@example.com";
   vi.stubGlobal("localStorage", { getItem: (key: string) => key === "me" ? '{"firstname":"Olivia"}' : key === "token" ? "test" : null });
   render(<JobPage />);
   fireEvent.click(await screen.findByText("Log call"));
@@ -141,5 +149,6 @@ it("logs customer feedback from the completed checklist without changing stage",
   expect(details?.open).toBe(true);
   expect(details?.textContent).toContain("Great cleanup");
   expect(state.job.notes).toContain("Feedback call: Spoke to customer - Olivia · Great cleanup");
-  expect(state.job.stage).toBe("COMPLETED");
+  expect(state.job.stage).toBe(stage);
+  expect(await screen.findByText("Send review request")).toBeTruthy();
 });

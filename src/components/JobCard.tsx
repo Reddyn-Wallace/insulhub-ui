@@ -1,6 +1,6 @@
 import { lastCall } from "@/lib/feedback-call";
 import { latestJobNote } from "@/lib/job-note-preview";
-import { isAwaitingCompletion } from "@/lib/awaiting-completion";
+import { isAwaitingCompletion, isInstalled } from "@/lib/awaiting-completion";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { warmJobDetail } from "@/lib/crm-read/detail";
@@ -195,7 +195,7 @@ export default function JobCard({ job }: { job: Job }) {
       : job.council?.files_Other?.length
         ? "Submitted"
         : "Not started";
-  const showFeedback = stageParam === "COMPLETED" && job.stage === "COMPLETED";
+  const showFeedback = isInstallWorkflowTab && ["SCHEDULED", "INSTALLATION", "INVOICE", "COMPLETED"].includes(job.stage);
   const call = showFeedback ? lastCall(job.notes) : null;
   const finalInvoiceStatus = job.finalInvoice?._id ? "Sent" : "Not sent";
   const completionPaperworkStatus = job.certificateSentAt ? "Sent" : "Not sent";
@@ -306,7 +306,7 @@ export default function JobCard({ job }: { job: Job }) {
               <div className="flex items-center gap-2">
                 <span className="font-medium text-gray-500">Feedback call</span>
                 <span className={`rounded-full px-2 py-0.5 font-semibold ${call ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
-                  {call ? "Called" : "To call"}
+                  {call ? "Called" : isInstalled(job) ? "To call" : "After install"}
                 </span>
               </div>
             )}
