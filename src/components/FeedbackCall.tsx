@@ -3,13 +3,14 @@ import { lastCall } from "@/lib/feedback-call";
 
 type Props = {
   children?: React.ReactNode;
+  installed: boolean;
   notes?: string;
   phone?: string;
   saving: boolean;
   onSave: (feedback: string) => Promise<void>;
 };
 
-export default function FeedbackCall({ children, notes, phone, saving, onSave }: Props) {
+export default function FeedbackCall({ children, installed, notes, phone, saving, onSave }: Props) {
   const call = lastCall(notes);
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -33,7 +34,7 @@ export default function FeedbackCall({ children, notes, phone, saving, onSave }:
         <p className="mt-1 break-words text-gray-800">{call.feedback}</p>
       </details>
     ) : <p className="min-w-0 py-1.5 text-gray-600">{summary}</p>}
-      {children}
+      {installed && children}
     </div>;
   }
 
@@ -41,14 +42,16 @@ export default function FeedbackCall({ children, notes, phone, saving, onSave }:
     <div className="px-2.5 py-1 text-xs">
       <div className="flex items-center justify-between gap-2">
         <span className="font-medium text-gray-700">Feedback call</span>
-        {!open ? (
+        {!installed ? (
+          <span className="py-1 text-gray-500">Available after installation</span>
+        ) : !open ? (
           <button type="button" disabled={saving} onClick={() => setOpen(true)}
             className="py-1 font-semibold text-teal-700">Log call</button>
         ) : phone && (
           <a className="py-1 font-semibold text-teal-700 underline" href={`tel:${phone.replace(/[^\d+]/g, "")}`}>Call {phone}</a>
         )}
       </div>
-      {open && <form className="mt-1 space-y-1" onSubmit={async event => {
+      {installed && open && <form className="mt-1 space-y-1" onSubmit={async event => {
         event.preventDefault();
         if (saving) return;
         setError("");

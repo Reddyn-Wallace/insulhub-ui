@@ -1,6 +1,7 @@
 "use client";
 
 import { reviewTitle } from "@/lib/review-request";
+import { isInstalled } from "@/lib/awaiting-completion";
 import FeedbackCall from "@/components/FeedbackCall";
 import { recordCall } from "@/lib/feedback-call";
 import InstallationVisits from "@/components/InstallationVisits";
@@ -2173,7 +2174,7 @@ export default function JobDetailPage() {
     INSTALLED_WITH_VARIATIONS_FROM_QUOTE: "Installed with variations from quote",
   };
   const installStatusDisplay = installStatusLabelMap[job.installation?.installStatus || ""] || "Job not started yet";
-  const installIsInstalled = ["INSTALLED_AS_QUOTED", "INSTALLED_WITH_VARIATIONS_FROM_QUOTE"].includes(job.installation?.installStatus || "");
+  const installIsInstalled = isInstalled(job);
   const installIsVariation = (job.installation?.installStatus || "") === "INSTALLED_WITH_VARIATIONS_FROM_QUOTE";
   const usage = materialUsage(job.quote, job.installerChecksheet);
   const checksheetBagMetrics = usage.total !== null
@@ -2818,27 +2819,29 @@ export default function JobDetailPage() {
                           ) : null}
                         </div>
                       </div>
+                      {isInstallStatusStep && (
+                        <div className="mt-2 border-t border-gray-100 pt-1">
+                          <FeedbackCall key={job._id} installed={installIsInstalled} notes={job.notes} phone={phone} saving={saving}
+                            onSave={async (feedback) => {
+                              setSaving(true);
+                              try {
+                                const notes = await recordCall(job._id, job.notes, feedback);
+                                setJob(current => current?._id === job._id ? { ...current, notes } : current);
+                              } finally {
+                                setSaving(false);
+                              }
+                            }}
+                          >
+                            <JobEmailComposer jobId={job._id} email={c?.email?.trim() || ""} contactName={contactName}
+                              templates={[]} onRecorded={message => recordCrmCommunication("email", message)}
+                              review={{ status: reviewRequest?.status, sentAt: reviewRequest?.sentAt,
+                                loading: loadingCampaignCommunications, error: !!communicationHistoryError }} />
+                          </FeedbackCall>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
-                {job.stage === "COMPLETED" && (
-                  <FeedbackCall key={job._id} notes={job.notes} phone={phone} saving={saving}
-                    onSave={async (feedback) => {
-                      setSaving(true);
-                      try {
-                        const notes = await recordCall(job._id, job.notes, feedback);
-                        setJob(current => current?._id === job._id ? { ...current, notes } : current);
-                      } finally {
-                        setSaving(false);
-                      }
-                    }}
-                  >
-                    <JobEmailComposer jobId={job._id} email={c?.email?.trim() || ""} contactName={contactName}
-                      templates={[]} onRecorded={message => recordCrmCommunication("email", message)}
-                      review={{ status: reviewRequest?.status, sentAt: reviewRequest?.sentAt,
-                        loading: loadingCampaignCommunications, error: !!communicationHistoryError }} />
-                  </FeedbackCall>
-                )}
               </div>
             </Section>
 

@@ -29,6 +29,8 @@ it("keeps installed and upcoming jobs together until completed", async () => {
   render(<JobsPage />);
   expect(await screen.findByText("Installed customer")).toBeTruthy();
   expect(screen.queryByText("Completed customer")).toBeNull();
+  expect(screen.getByText("Installed customer").closest("a")?.textContent).toContain("To call");
+  expect(screen.getByText("Pending customer").closest("a")?.textContent).toContain("After install");
   expect(screen.getByText("Pending customer")).toBeTruthy();
   expect(screen.getByText("Installed customer").closest("a")?.firstElementChild?.className).toContain("bg-amber-50");
   expect(screen.getByRole("button", { name: /Sort: Install date Earliest first/ })).toBeTruthy();
@@ -70,8 +72,7 @@ it("loads feedback status for completed jobs", async () => {
   mocks.params = new URLSearchParams("stage=COMPLETED");
   localStorage.setItem("token", "test");
   render(<JobsPage />);
-  await screen.findByText("Completed customer");
-  expect(screen.getByText("Feedback call")).toBeTruthy();
-  expect(screen.getByText("To call")).toBeTruthy();
+  const card = (await screen.findByText("Completed customer")).closest("a");
+  expect(card?.textContent).toContain("Feedback callTo call");
   expect(mocks.requests).toContainEqual(expect.objectContaining({ stages: ["COMPLETED"], includeNotes: true }));
 });
