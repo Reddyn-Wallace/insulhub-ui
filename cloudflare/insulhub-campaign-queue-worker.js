@@ -169,7 +169,7 @@ const worker = {
     if (env.GMAIL_SYNC_ENABLED === "true" && env.CRON_SECRET) {
       const url = new URL("/api/cron/gmail", queueEndpoint(env));
       ctx.waitUntil(fetch(url, {
-        headers: { authorization: "Bearer " + env.CRON_SECRET }, redirect: "error",
+        headers: { authorization: "Bearer " + env.CRON_SECRET }, redirect: "manual",
       }).then(response => {
         if (!response.ok) throw new Error("Gmail sync failed " + response.status);
       }));
