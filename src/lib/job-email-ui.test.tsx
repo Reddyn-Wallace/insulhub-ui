@@ -94,3 +94,32 @@ it("keeps an unresolved send available when its account is disconnected", async 
   expect(screen.getByLabelText("Message")).toHaveProperty("disabled", true);
   expect(screen.getByRole("button", { name: "Recover original send attempt" })).toBeTruthy();
 });
+
+it("prepares a personalised Google review only on request and records the send", async () => {
+  const posts: Record<string, string>[] = [];
+  vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
+    if (init?.method !== "POST") return Response.json(initial);
+    const sent = JSON.parse(String(init.body));
+    posts.push(sent);
+    return Response.json({ message: { ...sent, status: "sent", createdAt: "2026-12-20T23:00:00Z" } });
+  });
+  render(<JobEmailComposer {...props} contactName="JANE DOE" review={{}} />);
+  fireEvent.click(screen.getByText("Send review request"));
+  expect(await screen.findByLabelText("Subject")).toHaveProperty("value", "Insulmax Wellington - Google Review");
+  expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toContain("Hi Jane,");
+  expect(screen.queryByLabelText("Template")).toBeNull();
+  expect(posts).toHaveLength(0);
+  fireEvent.click(screen.getByText("Send email"));
+  await screen.findByText(/Review requested/);
+  expect(posts).toHaveLength(1);
+  expect(posts[0]).toMatchObject({ senderId: "sender", destination: props.email, templateTitle: "Google review · Feedback call" });
+  expect(posts[0].body).toContain("https://g.page/r/CaxkTWeFuuTFEAI/review");
+  expect(screen.queryByText("Send review request")).toBeNull();
+  expect(sessionStorage.getItem("job-email-attempt:job")).toBeNull();
+});
+
+it.each(["sending", "sent", "unknown"])("blocks a second review request when history reports %s", async status => {
+  vi.stubGlobal("fetch", async () => Response.json(initial));
+  await act(async () => { render(<JobEmailComposer {...props} review={{ status }} />); });
+  expect(screen.queryByText("Send review request")).toBeNull();
+});

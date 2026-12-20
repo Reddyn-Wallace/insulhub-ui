@@ -123,4 +123,20 @@ describe.skipIf(!process.env.JOB_EMAIL_TEST_DATABASE_URL)("job email open tracki
     expect(delivery.mock.lastCall?.[0].trustedHtml).toBeUndefined();
     expect((await history()).communications).toContainEqual(expect.objectContaining({ id, openTracking: null }));
   });
+
+  it("claims just one review request across simultaneous attempts and permits retry after rejection", async () => {
+    const delivery = vi.mocked(deliverCommunication);
+    delivery.mockClear();
+    const request = () => POST(new NextRequest("https://crm.example/api/jobs/" + jobId + "/email", {
+      method: "POST", body: JSON.stringify({ id: randomUUID(), senderId, destination: "customer@example.com",
+        templateTitle: "Google review · Feedback call", subject: "Review", body: "here: https://g.page/r/CaxkTWeFuuTFEAI/review" }),
+    }), context).then(response => response.json());
+    delivery.mockResolvedValueOnce({ ok: false, uncertain: false });
+    expect((await request()).message.status).toBe("failed");
+    delivery.mockResolvedValue({ ok: true, providerMessageId: "review" });
+    const results = await Promise.all([request(), request()]);
+    expect(results[0].message.id).toBe(results[1].message.id);
+    expect((await request()).message.status).toBe("sent");
+    expect(delivery).toHaveBeenCalledTimes(2);
+  });
 });

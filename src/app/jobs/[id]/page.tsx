@@ -1,5 +1,8 @@
 "use client";
 
+import { reviewTitle } from "@/lib/review-request";
+import FeedbackCall from "@/components/FeedbackCall";
+import { recordCall } from "@/lib/feedback-call";
 import InstallationVisits from "@/components/InstallationVisits";
 import type { SavedSplit } from "@/lib/installation-splits/projection";
 import { INSTALL_META_START, INSTALL_META_END, stripInstallMeta } from "@/lib/job-note-preview";
@@ -2118,6 +2121,8 @@ export default function JobDetailPage() {
   const phone = c?.phoneMobile || c?.phoneSecondary;
   const address = [c?.streetAddress, c?.suburb, c?.city, c?.postCode].filter(Boolean).join(", ");
   const lotDPNumber = c?.lotDPNumber?.trim() || job.ebaForm?.lotOrDPNumber?.trim();
+  const reviewRequest = campaignCommunications.find(item =>
+    item.source === "crm_email" && item.templateTitle === reviewTitle && item.status !== "failed");
   const contactName = formatNameForMerge(c?.name?.trim() || "") || "there";
   const statusRaw = (job.lead?.leadStatus || "NEW").toUpperCase();
   const leadStatus = statusRaw === "ON_HOLD" ? "CALLBACK" : statusRaw;
@@ -2816,6 +2821,24 @@ export default function JobDetailPage() {
                     </div>
                   );
                 })}
+                {job.stage === "COMPLETED" && (
+                  <FeedbackCall key={job._id} notes={job.notes} phone={phone} saving={saving}
+                    onSave={async (feedback) => {
+                      setSaving(true);
+                      try {
+                        const notes = await recordCall(job._id, job.notes, feedback);
+                        setJob(current => current?._id === job._id ? { ...current, notes } : current);
+                      } finally {
+                        setSaving(false);
+                      }
+                    }}
+                  >
+                    <JobEmailComposer jobId={job._id} email={c?.email?.trim() || ""} contactName={contactName}
+                      templates={[]} onRecorded={message => recordCrmCommunication("email", message)}
+                      review={{ status: reviewRequest?.status, sentAt: reviewRequest?.sentAt,
+                        loading: loadingCampaignCommunications, error: !!communicationHistoryError }} />
+                  </FeedbackCall>
+                )}
               </div>
             </Section>
 

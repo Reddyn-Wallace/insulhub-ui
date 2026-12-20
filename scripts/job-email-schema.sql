@@ -73,3 +73,8 @@ CREATE TABLE IF NOT EXISTS gmail_messages (
   FOREIGN KEY (mailbox,owner_id,thread_id) REFERENCES gmail_links(mailbox,owner_id,thread_id)
 );
 CREATE INDEX IF NOT EXISTS gmail_messages_thread ON gmail_messages(mailbox,owner_id,thread_id,sent_at);
+
+-- Keep a single claim across tabs and staff. Only a definite rejection releases it.
+CREATE UNIQUE INDEX IF NOT EXISTS job_email_feedback_review_once
+  ON job_email_messages (insulhub_job_id)
+  WHERE template_title = 'Google review · Feedback call' AND status <> 'failed';
