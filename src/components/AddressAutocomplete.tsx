@@ -32,6 +32,7 @@ interface PhotonFeature {
         state?: string;
         postcode?: string;
         country?: string;
+        countrycode?: string;
     };
 }
 
@@ -43,89 +44,62 @@ export default function AddressAutocomplete({
     className = "",
     ...inputProps
 }: AddressAutocompleteProps) {
-    const [query, setQuery] = useState(value || "");
+    const inputRef = useRef<HTMLInputElement>(null);
     const [results, setResults] = useState<PhotonFeature[]>([]);
-    const [isOpen, setIsOpen] = useState(false);
-    const [loading, setLoading] = useState(false);
-    const [searchRequested, setSearchRequested] = useState(false);
-    const wrapperRef = useRef<HTMLDivElement>(null);
+    const [active, setActive] = useState(false);
+    const [attempt, setAttempt] = useState(0);
+    const [status, setStatus] = useState<"idle" | "loading" | "empty" | "error">("idle");
+    const query = (value || "").trim();
 
-    // Sync internal query with external value if it changes externally
     useEffect(() => {
-        setQuery(value || "");
-    }, [value]);
-
-    // Click outside to close
-    useEffect(() => {
-        function handleClickOutside(event: MouseEvent) {
-            if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
-                setIsOpen(false);
-            }
-        }
-        document.addEventListener("mousedown", handleClickOutside);
-        return () => document.removeEventListener("mousedown", handleClickOutside);
-    }, []);
-
-    // Debounced search
-    useEffect(() => {
-        if (!searchRequested || inputProps.disabled || !query || query.length < 3) {
-            setResults([]);
-            setIsOpen(false);
-            setLoading(false);
-            return;
-        }
+        setResults([]);
+        setStatus("idle");
+        if (!active || inputProps.disabled || query.length < 3) return;
 
         const controller = new AbortController();
+        let timeout: ReturnType<typeof setTimeout> | undefined;
         const timer = setTimeout(async () => {
-            setLoading(true);
+            setStatus("loading");
+            timeout = setTimeout(() => {
+                controller.abort();
+                setStatus("error");
+            }, 8000);
             try {
-                // filter for New Zealand to improve accuracy, remove `&lat...&lon...` to make it general, but photon allows location bounds
-                // For now, simple text search. We can append `&lat=-40.9006&lon=174.8860` for NZ bias or `&layer=house` for addresses
-                // Using komoot photon open-source geocoder
-                const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=12&lat=-41.2865&lon=174.7762`, { signal: controller.signal });
+                const params = new URLSearchParams({
+                    q: query, countrycode: "NZ", limit: "12", lat: "-41.2865", lon: "174.7762",
+                });
+                const res = await fetch(`https://photon.komoot.io/api/?${params}`, { signal: controller.signal });
                 if (!res.ok) throw new Error("Address search unavailable");
                 const data = await res.json();
+                if (controller.signal.aborted) return;
+                if (!Array.isArray(data?.features)) throw new Error("Invalid address response");
 
-                if (!controller.signal.aborted && data && data.features) {
-                    const looksNz = (f: PhotonFeature) => {
-                        const p = f.properties || {};
-                        const country = (p.country || "").toLowerCase();
-                        if (country.includes("new zealand") || country === "nz") return true;
-
-                        // If country is missing, keep likely NZ entries so search starts earlier.
-                        const postcode = (p.postcode || "").trim();
-                        const city = (p.city || p.county || p.state || "").toLowerCase();
-                        const hasNzPostcode = /^\d{4}$/.test(postcode);
-                        const nzCityHints = [
-                            "auckland", "wellington", "christchurch", "hamilton", "tauranga", "dunedin", "porirua",
-                            "lower hutt", "upper hutt", "new plymouth", "napier", "hastings", "palmerston north",
-                            "whangarei", "rotorua", "invercargill", "nelson", "queenstown"
-                        ];
-                        const hasNzCityHint = nzCityHints.some((c) => city.includes(c));
-                        return !country && (hasNzPostcode || hasNzCityHint);
-                    };
-
-                    const nzPreferred = data.features.filter(looksNz);
-                    setResults(nzPreferred.slice(0, 5));
-                    setIsOpen(nzPreferred.length > 0);
-                }
-            } catch (err) {
-                if (!controller.signal.aborted) { setResults([]); setIsOpen(false); }
-                void err;
+                const seen = new Set<string>();
+                const matches = data.features.filter(({ properties: p }: PhotonFeature) => {
+                    if (!p || !(p.street || p.name)) return false;
+                    if (p.countrycode ? p.countrycode.toUpperCase() !== "NZ"
+                        : p.country && !/^(new zealand|nz)$/i.test(p.country)) return false;
+                    const key = JSON.stringify([p.housenumber, p.street || p.name, p.suburb || p.district,
+                        p.city || p.county || p.state, p.postcode]);
+                    if (seen.has(key)) return false;
+                    seen.add(key);
+                    return true;
+                });
+                setResults(matches.slice(0, 5));
+                setStatus(matches.length ? "idle" : "empty");
+            } catch {
+                if (!controller.signal.aborted) setStatus("error");
             } finally {
-                if (!controller.signal.aborted) setLoading(false);
+                clearTimeout(timeout);
             }
-        }, 500); // 500ms debounce
+        }, 350);
 
-        return () => { clearTimeout(timer); controller.abort(); };
-    }, [query, searchRequested, inputProps.disabled]);
-
-    const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const val = e.target.value;
-        setSearchRequested(true);
-        setQuery(val);
-        onChange(val); // Bubble up exact typing
-    };
+        return () => {
+            clearTimeout(timer);
+            clearTimeout(timeout);
+            controller.abort();
+        };
+    }, [query, active, attempt, inputProps.disabled]);
 
     const handleSelect = (feature: PhotonFeature) => {
         const p = feature.properties;
@@ -146,39 +120,43 @@ export default function AddressAutocomplete({
             postCode: p.postcode || "",
         };
 
-        setSearchRequested(false);
-        setLoading(false);
-        setQuery(streetAddress || p.name || "");
-        onChange(streetAddress || p.name || "");
+        setActive(false);
+        onChange(streetAddress);
         onSelectAddress(details);
-        setIsOpen(false);
     };
 
     return (
-        <div className="relative" ref={wrapperRef}>
+        <div className="relative"
+            onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setActive(false);
+            }}
+            onKeyDown={(event) => { if (event.key === "Escape") setActive(false); }}
+        >
             <input
                 {...inputProps}
+                ref={inputRef}
                 autoComplete="off"
                 type="text"
-                onKeyDown={(event) => { if (event.key === "Escape") setIsOpen(false); }}
-                value={query}
-                onChange={handleInputChange}
-                onFocus={() => {
-                    if (results.length > 0) setIsOpen(true);
+                value={value || ""}
+                onChange={(event) => {
+                    setActive(true);
+                    onChange(event.target.value);
                 }}
+                onFocus={() => setActive(true)}
+                onClick={() => setActive(true)}
                 placeholder={placeholder}
                 className={className}
             />
 
-            {isOpen && results.length > 0 && (
+            {active && results.length > 0 && (
                 <ul className="absolute z-10 w-full bg-white border border-gray-200 shadow-lg rounded-lg mt-1 max-h-60 overflow-y-auto">
                     {results.map((r, i) => {
                         const p = r.properties;
                         const displayName = [
                             p.housenumber,
                             p.street || p.name,
-                            p.suburb,
-                            p.city,
+                            p.suburb || p.district,
+                            p.city || p.county || p.state,
                             p.postcode,
                         ]
                             .filter(Boolean)
@@ -189,14 +167,27 @@ export default function AddressAutocomplete({
                                 key={i}
                                 className="px-4 py-2 hover:bg-orange-50 cursor-pointer text-sm text-gray-700 border-b last:border-0 border-gray-100"
                             >
-                                <button type="button" onClick={() => handleSelect(r)} className="w-full text-left py-1">{displayName}
+                                <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => handleSelect(r)} className="w-full text-left py-1">{displayName}
                                 {p.country && <span className="text-xs text-gray-400 block">{p.country}</span>}</button>
                             </li>
                         );
                     })}
                 </ul>
             )}
-            {loading && (
+            {active && status === "empty" && (
+                <p role="status" className="mt-1 text-xs text-gray-600">
+                    No NZ matches. Try adding the suburb or enter the address manually.
+                </p>
+            )}
+            {active && status === "error" && (
+                <div role="status" className="mt-1 text-xs text-gray-700">
+                    Address search unavailable. Enter manually or{" "}
+                    <button type="button" className="font-medium underline"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => { inputRef.current?.focus(); setAttempt((n) => n + 1); }}>Try again</button>
+                </div>
+            )}
+            {active && status === "loading" && (
                 <div role="status" aria-label="Searching addresses" className="absolute right-3 top-2.5">
                     <svg className="animate-spin h-5 w-5 text-gray-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                         <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
