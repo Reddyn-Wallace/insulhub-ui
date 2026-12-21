@@ -15,12 +15,13 @@ export function lastCall(notes?: string | null) {
 }
 
 export async function recordCall(id: string, previous: string | undefined, feedback: string) {
+  const text = feedback.trim().replace(/\s+/g, " ");
+  if (!text) throw Error("Add a note before saving feedback.");
   const me = JSON.parse(localStorage.getItem("me") || "{}");
   const caller = [me.firstname, me.lastname].filter(Boolean).join(" ").trim() || me.email;
   if (!caller) throw Error("Sign in again so we can record who called.");
   const date = new Date().toLocaleDateString("en-NZ", { timeZone: "Pacific/Auckland", day: "2-digit", month: "2-digit", year: "2-digit" });
-  const text = feedback.trim().replace(/\s+/g, " ");
-  const entry = `${date} - Feedback call: Spoke to customer - ${caller}${text ? " · " + text : ""}`;
+  const entry = `${date} - Feedback call: Spoke to customer - ${caller} · ${text}`;
 
   // The CRM replaces the entire notes field. Re-read before appending to a long-open job.
   const { job } = await gql<{job: {installation?: {installStatus?: string} | null; notes?: string}}>(
