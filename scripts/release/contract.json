@@ -2,7 +2,7 @@
   "routes": [
     "/api/gmail/route",
     "/api/cron/gmail/route",
-    "/api/release/route",
+    "/api/release/route", "/api/address-search/route",
     "/api/jobs/[id]/installation-splits/route",
     "/api/installation-splits/route",
     "/jobs/reports/page",

@@ -66,3 +66,38 @@ it("cancels pending searches on dismissal and times out a stalled retry", async 
     fireEvent.blur(input);
     expect(screen.queryByRole("status")).toBeNull();
 });
+
+it("uses the CRM route for staff and never sends the token to the external fallback", async () => {
+    vi.stubGlobal("localStorage", { getItem: () => "test-session" });
+    try {
+        lookup.mockResolvedValueOnce(new Response(null, { status: 502 })).mockImplementation(success);
+        const { input } = setup();
+        fireEvent.focus(input);
+        await wait();
+        expect(lookup.mock.calls[0][0]).toBe("/api/address-search");
+        expect(lookup.mock.calls[0][1].headers["x-access-token"]).toBe("test-session");
+        expect(lookup.mock.calls[1][0]).toMatch(/^https:\/\/photon\.komoot\.io\//);
+        expect(lookup.mock.calls[1][1].headers).toBeUndefined();
+        expect(screen.getByRole("button", { name: /Cable Street/ })).toBeTruthy();
+    } finally {
+        vi.restoreAllMocks();
+    }
+});
+
+it("requires authentication and sends only a bounded NZ query to Photon", async () => {
+    const { POST } = await import("@/app/api/address-search/route");
+    const { NextRequest } = await import("next/server");
+    const request = (token: string) => new NextRequest("https://example.com/api/address-search", {
+        method: "POST", headers: { "x-access-token": token }, body: JSON.stringify({ q: "55 Cable Street" }),
+    });
+    expect((await POST(request(""))).status).toBe(401);
+    expect(lookup).not.toHaveBeenCalled();
+    lookup.mockResolvedValueOnce(Response.json({ data: { users: { results: [{ _id: "user" }] } } }))
+        .mockImplementationOnce(success);
+    const response = await POST(request("test-session"));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    const [url, options] = lookup.mock.calls[1];
+    expect(new URL(url).searchParams.get("countrycode")).toBe("NZ");
+    expect(JSON.stringify(options)).not.toContain("test-session");
+});
