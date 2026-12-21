@@ -1,3 +1,5 @@
+import { BookingBadge } from "./BookingBadge";
+import { cards, type DisplayStatus } from "@/lib/booking";
 import { lastCall } from "@/lib/feedback-call";
 import { latestJobNote } from "@/lib/job-note-preview";
 import { isAwaitingCompletion, isInstalled } from "@/lib/awaiting-completion";
@@ -131,7 +133,7 @@ const STATUS_STYLE: Record<string, { pill: string; border: string; label: string
   DEAD: { pill: "bg-rose-50 text-rose-700 border border-rose-100", border: "border-l-rose-300", label: "Dead" },
 };
 
-export default function JobCard({ job }: { job: Job }) {
+export default function JobCard({ job, bookingStatus }: { job: Job; bookingStatus?: DisplayStatus }) {
   const c = job.client?.contactDetails;
   const addressParts = [c?.streetAddress, c?.suburb, c?.city].filter(Boolean).join(", ");
   const router = useRouter();
@@ -180,7 +182,7 @@ export default function JobCard({ job }: { job: Job }) {
   const cardStyle = STATUS_STYLE[cardState] || STATUS_STYLE.NEW;
   const revisit = job.splitVisit?.count === 1 ? undefined : job.splitVisit;
   const awaitingCompletion = !revisit && isInstallWorkflowTab && isAwaitingCompletion(job);
-  const cardBorder = revisit ? "border-l-blue-500" : awaitingCompletion ? "border-l-amber-500" : missingInstallDate ? "border-l-red-500" : cardStyle.border;
+  const cardBorder = bookingStatus ? cards[bookingStatus] : awaitingCompletion ? "border-l-amber-500" : missingInstallDate ? "border-l-red-500" : cardStyle.border;
   const ebaStatus = job.ebaForm?.clientApproved
     ? "Signed"
     : job.ebaLastSentAt
@@ -238,12 +240,13 @@ export default function JobCard({ job }: { job: Job }) {
       onFocus={prefetchOnIntent}
       onClick={prefetchDetail}
     >
-      <div className={`rounded-xl shadow-sm border border-gray-100 border-l-4 ${cardBorder} ${awaitingCompletion ? "bg-amber-50" : missingInstallDate ? "bg-red-50/40" : "bg-white"} px-3 py-2.5 mb-2 active:bg-gray-50 transition-colors cursor-pointer`}>
+      <div className={`rounded-xl shadow-sm border border-gray-100 border-l-4 ${cardBorder} ${bookingStatus ? "" : awaitingCompletion ? "bg-amber-50" : missingInstallDate ? "bg-red-50/40" : "bg-white"} px-3 py-2.5 mb-2 active:bg-gray-50 transition-colors cursor-pointer`}>
         <div className="flex items-start justify-between gap-3 mb-1">
           <div className="min-w-0">
             <p className="font-semibold text-gray-900 text-[15px] leading-tight truncate">{c?.name || "Unknown"}</p>
             {addressParts && <p className="text-xs text-gray-500 mt-0.5 truncate">{addressParts}</p>}
           </div>
+          {bookingStatus && <BookingBadge status={bookingStatus}/>}
           {missingInstallDate && (
             <span className="shrink-0 rounded-full border border-red-200 bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-700">
               {revisit ? "Revisit needs scheduling" : "Install date missing"}

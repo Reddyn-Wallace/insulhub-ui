@@ -7,6 +7,10 @@ import dynamic from "next/dynamic";
 import { gql } from "@/lib/graphql";
 import { JOBS_QUERY } from "@/lib/queries";
 import StageTabs from "@/components/StageTabs";
+import { BookingFilter } from "@/components/BookingBadge";
+import { bookingFor, type DisplayStatus, type Planning } from "@/lib/booking";
+import { parseInstallMeta } from "@/lib/install-planning";
+import { isInstalled } from "@/lib/awaiting-completion";
 import JobCard from "@/components/JobCard";
 import QuoteRangeFilters from "@/components/QuoteRangeFilters";
 import { getSplitRevision, loadSplits } from "@/lib/installation-splits/client";
@@ -77,6 +81,37 @@ function JobsPageContent() {
   const resultKey = searchMode ? `search:${search}:${requestedPage}` : `stage:${activeStage}${needsQuoteSalespeople ? ":with-salespeople" : ""}`;
   const stageHydrated = result?.key === resultKey;
   const jobs = stageHydrated ? result.jobs : noJobs;
+  const [planning, setPlanning] = useState<Record<string, Planning> | null>(null);
+  const [planningError, setPlanningError] = useState(false);
+  const bookingFilter = activeStage === "JOBS" && !searchMode ? searchParams.get("booking") : "";
+  useEffect(() => {
+    const token = localStorage.getItem("token");
+    if (!token || activeStage !== "JOBS") return;
+    const controller = new AbortController();
+    const ids = Array.from(new Set(jobs.filter(j => j.installation?.installDate).map(j => j._id)));
+    setPlanning(null);
+    setPlanningError(false);
+    const batches = [];
+    for (let i = 0; i < ids.length; i += 80) {
+      const params = new URLSearchParams({jobIds: ids.slice(i,i+80).join(",")});
+      batches.push(fetch(`/api/install-planning?${params}`, {
+        headers: {"x-access-token": token}, signal: controller.signal, cache: "no-store",
+      }).then(async response => {
+        if (!response.ok) throw Error("Planning unavailable");
+        return (await response.json()).planning as (Planning & { jobId: string })[];
+      }));
+    }
+    void Promise.all(batches).then(groups => {
+      if (!controller.signal.aborted) setPlanning(Object.fromEntries(groups.flat().map(row => [row.jobId, row])));
+    }).catch(() => { if (!controller.signal.aborted) setPlanningError(true); });
+    return () => controller.abort();
+  }, [jobs, activeStage]);
+  const statusFor = useCallback((job: Job): DisplayStatus | undefined => {
+    if (activeStage !== "JOBS") return;
+    if (job.splitVisit ? job.splitVisit.state === "completed" : isInstalled(job)) return "installed";
+    if (!planning || !job.installation?.installDate) return;
+    return bookingFor(planning[job._id] || parseInstallMeta(job.notes), job.installation.installDate, job.splitVisit?.bookingId ?? job.splitVisit?.id).status;
+  }, [activeStage, planning]);
   const [users, setUsers] = useState<User[]>([]);
   const [leadSourceFilters, setLeadSourceFilters] = useState<string[]>(initLeadSourceFilters);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -410,6 +445,7 @@ function JobsPageContent() {
 
   // Client-side sub-tab filter
   const filtered = useMemo(() => jobs.filter((job) => {
+    if (bookingFilter && planning && statusFor(job) !== bookingFilter) return false;
     if (salespersonFilters.length > 0 && !salespersonFilters.includes(job.lead?.allocatedTo?._id || UNASSIGNED_SALESPERSON)) return false;
     if (leadSourceFilters.length > 0) {
       const jobLeadSources = (job.lead?.leadSource || []).map(normalizeLeadSourceValue).filter(Boolean);
@@ -425,7 +461,7 @@ function JobsPageContent() {
       return subTab === status;
     }
     return true;
-  }), [activeStage, hasQuoteDates, hasQuoteValues, jobs, leadSourceFilters, quoteRanges, salespersonFilters, searchMode, subTab]);
+  }), [bookingFilter, planning, statusFor, activeStage, hasQuoteDates, hasQuoteValues, jobs, leadSourceFilters, quoteRanges, salespersonFilters, searchMode, subTab]);
 
   const sortedJobs = useMemo(() => {
     const leadSortTs = (job: Job) => new Date(job.createdAt || job.updatedAt).getTime();
@@ -694,6 +730,15 @@ function JobsPageContent() {
             Sort: {activeStage === "QUOTE" ? "Quote date" : activeStage === "JOBS" || activeStage === "COMPLETED" ? "Install date" : "Created"} {sortOrder === "newest" ? "Latest first" : "Earliest first"}
           </button>
         </div>
+        {activeStage === "JOBS" && !searchMode && <>
+          {planningError ? <p role="alert" className="mt-2 text-sm text-amber-800">Booking status unavailable. Showing all statuses.</p> :
+            <BookingFilter value={(bookingFilter || "") as DisplayStatus | ""} onChange={value => {
+              const params = new URLSearchParams(searchParams.toString());
+              if (value) params.set("booking", value); else params.delete("booking");
+              params.delete("page");
+              router.replace("/jobs?" + params.toString(), {scroll:false});
+            }}/>}
+        </>}
         {activeFilterCount > 0 && !filtersOpen && (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {salespersonFilters.length > 0 && (
@@ -895,7 +940,7 @@ function JobsPageContent() {
         ) : (
           <div className="px-4 pt-1">
             {paginatedResults.map((job) => (
-              <JobCard key={`${job._id}:${job.splitVisit?.id || "job"}`} job={job} />
+              <JobCard bookingStatus={statusFor(job)} key={`${job._id}:${job.splitVisit?.id || "job"}`} job={job} />
             ))}
           </div>
         )}

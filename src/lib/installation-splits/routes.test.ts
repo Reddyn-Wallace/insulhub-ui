@@ -237,9 +237,10 @@ it("saves a complete visit list atomically with trusted snapshots and audit", as
  const response=await POST(req({version:0,action:"edit",visits,value:1}),context);
  expect(response.status).toBe(200);
  const {split}=await response.json();
- expect(split.visits).toEqual(visits);
+ const dated = visits.map(v => ({...v, bookingId: v.id + "@1"}));
+ expect(split.visits).toEqual(dated);
  expect(split.value).toBe(10000);
- expect(mocks.save.mock.calls[0][3]?.visits).toEqual(visits);
+ expect(mocks.save.mock.calls[0][3]?.visits).toEqual(dated);
  expect(split.history[0]).toContain("actor");
  expect((await POST(req({version:0,action:"edit",visits:visits.slice(0,2)}),context)).status).toBe(400);
 });

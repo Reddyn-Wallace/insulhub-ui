@@ -1,3 +1,4 @@
+import { cards, labels, badges } from "@/lib/booking";
 import { materialVarianceLine } from "@/lib/material-usage";
 import React, { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
@@ -255,21 +256,10 @@ function InstallCard({ row }: { row: Row }) {
     ? "Assumed completed"
     : row.completed
       ? "Completed"
-      : row.bookingStatus === "pencilled"
-        ? "Pencilled"
-        : row.bookingStatus === "confirmed"
-          ? "Confirmed"
-          : "Planned";
+      : row.bookingStatus ? labels[row.bookingStatus] : "Planned";
   const isSplit = row.percent < 100;
-  const colours = isSplit
-    ? "border-blue-200 border-l-blue-500 bg-blue-50"
-    : row.completed
-      ? "border-emerald-200 border-l-emerald-500 bg-emerald-50"
-      : row.bookingStatus === "pencilled"
-        ? "border-amber-200 border-l-amber-500 bg-amber-50/60"
-        : row.bookingStatus === "confirmed"
-          ? "border-emerald-200 border-l-emerald-500 bg-white"
-          : "border-slate-200 border-l-slate-300 bg-white";
+  const displayStatus = row.completed ? "installed" : row.bookingStatus;
+  const colours = displayStatus ? cards[displayStatus] : "border-slate-200 border-l-slate-300 bg-white";
   return (
     <article
       className={`w-full min-w-0 break-words rounded-xl border border-l-4 p-2 shadow-sm ${colours}`}
@@ -285,7 +275,7 @@ function InstallCard({ row }: { row: Row }) {
           {row.address}
         </p>
       )}
-      <p className="mt-1 text-[10px] font-bold uppercase leading-4 tracking-wide text-gray-600">
+      <p className={`mt-1 w-fit rounded-full border px-2 text-[10px] font-bold uppercase leading-4 tracking-wide ${displayStatus ? badges[displayStatus] : "text-gray-600"}`}>
         {status}
         {isSplit && ` · ${row.percent}%`}
       </p>

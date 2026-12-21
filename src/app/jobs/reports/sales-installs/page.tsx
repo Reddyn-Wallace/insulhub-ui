@@ -126,13 +126,16 @@ function MetricCard({
   label: string;
   value: string;
   detail?: string;
-  tone?: "brand" | "orange" | "neutral";
+  tone?: "booked" | "confirmed" | "pencilled" | "brand" | "orange" | "neutral";
 }) {
   return (
     <div className={classNames(
       "rounded-xl border px-4 py-3 shadow-sm",
       tone === "brand" && "border-[#1a3a4a] bg-[#1a3a4a] text-white",
       tone === "orange" && "border-[#e85d04]/20 bg-orange-50 text-gray-950",
+      tone === "pencilled" && "border-amber-300 bg-amber-50 text-gray-950",
+      tone === "booked" && "border-blue-300 bg-blue-50 text-gray-950",
+      tone === "confirmed" && "border-emerald-500 bg-white text-emerald-800",
       tone === "neutral" && "border-gray-100 bg-white text-gray-950"
     )}>
       <div className={classNames("text-[10px] font-semibold uppercase tracking-widest", tone === "brand" ? "text-white/70" : "text-gray-500")}>
@@ -285,11 +288,13 @@ export default function SalesInstallsPage() {
   const upcoming = result?.upcoming;
   const upcomingUnscheduledSqm = upcoming?.unscheduled.reduce((sum, job) => sum + jobSqm(job), 0) || 0;
   const upcomingPencilledSqm = upcoming?.pencilled.reduce((sum, job) => sum + jobSqm(job), 0) || 0;
+  const upcomingBookedSqm = upcoming?.booked?.reduce((sum, job) => sum + jobSqm(job), 0) || 0;
   const upcomingConfirmedSqm = upcoming?.confirmed.reduce((sum, job) => sum + jobSqm(job), 0) || 0;
   const upcomingTotalCount = (upcoming?.unscheduled.length || 0)
     + (upcoming?.pencilled.length || 0)
+    + (upcoming?.booked?.length || 0)
     + (upcoming?.confirmed.length || 0);
-  const upcomingTotalSqm = upcomingUnscheduledSqm + upcomingPencilledSqm + upcomingConfirmedSqm;
+  const upcomingTotalSqm = upcomingUnscheduledSqm + upcomingPencilledSqm + upcomingBookedSqm + upcomingConfirmedSqm;
   const hasResults = result !== null;
 
   return (
@@ -425,7 +430,7 @@ export default function SalesInstallsPage() {
                 <h2 className="text-sm font-bold text-gray-950">Upcoming</h2>
                 <p className="mt-0.5 text-xs text-gray-500">Accepted work still moving toward install.</p>
               </div>
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
                 <MetricCard
                   label="Total"
                   value={String(upcomingTotalCount)}
@@ -439,12 +444,17 @@ export default function SalesInstallsPage() {
                   tone="orange"
                 />
                 <MetricCard
-                  label="Pencilled"
+                  label="Pencilled" tone="pencilled"
                   value={String(upcoming?.pencilled.length || 0)}
                   detail={`${formatSqm(upcomingPencilledSqm)} · install date pencilled`}
                 />
                 <MetricCard
-                  label="Confirmed"
+                  label="Booked" tone="booked"
+                  value={String(upcoming?.booked?.length || 0)}
+                  detail={`${formatSqm(upcomingBookedSqm)} · date agreed`}
+                />
+                <MetricCard
+                  label="Confirmed" tone="confirmed"
                   value={String(upcoming?.confirmed.length || 0)}
                   detail={`${formatSqm(upcomingConfirmedSqm)} · install date confirmed`}
                 />

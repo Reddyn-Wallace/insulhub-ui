@@ -3,9 +3,15 @@ import { requireInsulhubAuth } from "@/lib/insulhub-auth";
 import { ensureOverlaySchema, overlaySql } from "@/lib/overlay-db";
 import { getDefaultInstallPlanningDetails, normalizeInstallPlanningDetails, type InstallPlanningDetails } from "@/lib/install-planning";
 
+import { bookingKey, statuses, type BookingStatus, type Booking } from "@/lib/booking";
+import { jobSmsIdentity } from "@/lib/job-sms-access";
+import { toNzDateKey } from "@/lib/reports/sales-installs-types";
+
 type InstallPlanningInput = {
   jobId?: string;
-  status?: "confirmed" | "pencilled";
+  status?: BookingStatus;
+  visitId?: string;
+  bookingDate?: string | null;
   installScope?: "" | "internal" | "external" | "both";
   planningNote?: string;
   councilApprovalNA?: boolean;
@@ -24,6 +30,7 @@ function toInstallPlanning(row: Record<string, unknown>) {
     source: "overlay",
     jobId: row.insulhub_job_id,
     status: row.status,
+    bookings: (row.bookings || {}) as Record<string, Booking>,
     installScope: row.install_scope,
     note: row.planning_note,
     councilApprovalNA: row.council_approval_na,
@@ -97,20 +104,41 @@ export async function PUT(request: NextRequest) {
     const existing = existingRows[0]
       ? toInstallPlanning(existingRows[0])
       : {
-          status: "confirmed",
+          status: "pencilled",
           installScope: "",
           note: "",
           councilApprovalNA: false,
           ...getDefaultInstallPlanningDetails(),
         };
 
-    const status = input.status || String(existing.status);
+    const status = input.visitId ? existing.status : input.status ?? existing.status;
     const installScope = input.installScope ?? String(existing.installScope);
-    if (!["confirmed", "pencilled"].includes(status)) {
+    if (input.status !== undefined && !statuses.includes(input.status)) {
       return NextResponse.json({ error: "Invalid status" }, { status: 400 });
     }
     if (!["", "internal", "external", "both"].includes(installScope)) {
       return NextResponse.json({ error: "Invalid installScope" }, { status: 400 });
+    }
+
+    const bookings: Record<string, Booking> = { ...(existingRows[0]?.bookings as Record<string, Booking>) };
+    if (input.status) {
+      const date = toNzDateKey(input.bookingDate);
+      if ((!date && input.status !== "pencilled") || (input.visitId && (typeof input.visitId !== "string" || !date))) {
+        return NextResponse.json({ error: "A booking date is required" }, { status: 400 });
+      }
+      const key = bookingKey(input.visitId);
+      const previous = bookings[key];
+      const next: Booking = { status: input.status, date };
+      if (input.status === "confirmed") {
+        if (previous?.date === date && previous.status === "confirmed") {
+          Object.assign(next, previous);
+        } else {
+          const { me } = await jobSmsIdentity(request, jobId);
+          next.confirmedBy = [me.firstname, me.lastname].filter(Boolean).join(" ") || me._id;
+          next.confirmedAt = new Date().toISOString();
+        }
+      }
+      bookings[key] = next;
     }
 
     const details = normalizeInstallPlanningDetails({
@@ -127,7 +155,7 @@ export async function PUT(request: NextRequest) {
     const rows = await overlaySql`
       INSERT INTO job_install_planning (
         insulhub_job_id,
-        status,
+        status, bookings, booking_revision,
         install_scope,
         planning_note,
         council_approval_na,
@@ -142,7 +170,7 @@ export async function PUT(request: NextRequest) {
       )
       VALUES (
         ${jobId},
-        ${status},
+        ${status}, ${JSON.stringify(bookings)}::jsonb, ${Number(existingRows[0]?.booking_revision || 0) + 1},
         ${installScope},
         ${input.planningNote?.trim() ?? existing.note},
         ${input.councilApprovalNA ?? existing.councilApprovalNA},
@@ -157,7 +185,7 @@ export async function PUT(request: NextRequest) {
       )
       ON CONFLICT (insulhub_job_id)
       DO UPDATE SET
-        status = EXCLUDED.status,
+        status = EXCLUDED.status, bookings = EXCLUDED.bookings, booking_revision = EXCLUDED.booking_revision,
         install_scope = EXCLUDED.install_scope,
         planning_note = EXCLUDED.planning_note,
         council_approval_na = EXCLUDED.council_approval_na,
@@ -170,9 +198,11 @@ export async function PUT(request: NextRequest) {
         external_painting_required = EXCLUDED.external_painting_required,
         external_painting_supply = EXCLUDED.external_painting_supply,
         updated_at = now()
+      WHERE job_install_planning.booking_revision = ${Number(existingRows[0]?.booking_revision || 0)}
       RETURNING *
     `;
 
+    if (!rows.length) return NextResponse.json({ error: "Planning changed. Reload this job and try again." }, { status: 409 });
     return NextResponse.json({ planning: toInstallPlanning(rows[0]) });
   } catch (error) {
     return NextResponse.json(

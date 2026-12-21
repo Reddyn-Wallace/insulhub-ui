@@ -11,13 +11,14 @@ function displayDate(date: string | null) {
   return date ? new Date(date + "T00:00:00Z").toLocaleDateString("en-NZ", {day:"numeric",month:"short",year:"numeric",timeZone:"Pacific/Auckland"}) : "Unscheduled";
 }
 export default function InstallationVisits({
-  jobId, initialData, onLoaded, onSaved, onEditingChange, calendarCacheHandled,
+  jobId, initialData, renderBooking, onLoaded, onSaved, onEditingChange, calendarCacheHandled,
 }: {
   onEditingChange?: (editing:boolean) => void;
   calendarCacheHandled?: boolean;
   jobId: string;
   initialData?: Data;
   onLoaded?: (split: SavedSplit | null) => void;
+  renderBooking?: (visit: SavedSplit["visits"][number]) => React.ReactNode;
   onSaved?: (split: SavedSplit) => void;
 }) {
   // Calendar data is already authorised and loaded. Only standalone job pages fetch here.
@@ -106,6 +107,7 @@ export default function InstallationVisits({
         {split.visits.map((v,i)=><div key={v.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <span>Visit {i+1} · {displayDate(v.date)}</span>
           <span><strong>{v.percent}%</strong> · {v.state==="completed"?"Done":"Planned"}</span>
+          {renderBooking?.(v)}
         </div>)}
       </div>}
     </>}

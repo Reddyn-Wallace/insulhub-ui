@@ -1,9 +1,7 @@
 import "server-only";
 import { overlaySql } from "@/lib/overlay-db";
-import {
-  parseInstallMeta,
-  type InstallBookingStatus,
-} from "@/lib/install-planning";
+import { parseInstallMeta } from "@/lib/install-planning";
+import type { Planning } from "@/lib/booking";
 import { CALENDAR_STAGES } from "@/lib/installation-splits/views";
 import { reconcileKnownSplits } from "@/lib/installation-splits/reconcile";
 import { readSplits } from "@/lib/installation-splits/store";
@@ -108,19 +106,18 @@ export async function loadSnapshot(
   const [splits, ph, planning] = await Promise.all([
     readSplits(jobs.map((j) => j._id)).then(splits => reconcileKnownSplits(splits, installJobs)),
     overlaySql`SELECT id,starts_at,ends_at,title,note FROM calendar_placeholders WHERE resolved_at IS NULL`,
-    overlaySql`SELECT insulhub_job_id, status FROM job_install_planning WHERE insulhub_job_id = ANY(${installJobs.map((job) => job._id)}::text[])`,
+    overlaySql`SELECT insulhub_job_id, status, bookings FROM job_install_planning WHERE insulhub_job_id = ANY(${installJobs.map((job) => job._id)}::text[])`,
   ]);
-  const bookingByJob = new Map<string, InstallBookingStatus>();
+  const bookingByJob = new Map<string, Planning>();
   for (const row of planning) {
     if (
       typeof row.insulhub_job_id === "string" &&
-      (row.status === "confirmed" || row.status === "pencilled")
+      (row.status === "booked" || row.status === "confirmed" || row.status === "pencilled")
     )
-      bookingByJob.set(row.insulhub_job_id, row.status);
+      bookingByJob.set(row.insulhub_job_id, {status:row.status, bookings:row.bookings as Planning["bookings"]});
   }
   for (const job of installJobs)
-    job.bookingStatus =
-      bookingByJob.get(job._id) ?? parseInstallMeta(job.notes).status;
+    job.planning = bookingByJob.get(job._id) ?? parseInstallMeta(job.notes);
   const placeholders: Placeholder[] = ph.map((p) => ({
     id: String(p.id),
     startsAt: new Date(String(p.starts_at)).toISOString(),

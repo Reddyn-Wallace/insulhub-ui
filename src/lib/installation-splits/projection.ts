@@ -27,6 +27,7 @@ export type SavedSplit = SplitJob & {
   version: number;
 };
 export type VisitLabel = {
+  bookingId?: string;
   count?: number;
   id: string;
   percent: number;
@@ -78,7 +79,7 @@ export function projectVisits<T extends SourceJob>(
     (v, index) =>
       ({
         ...job,
-        splitVisit: { id: v.id, percent: v.percent, state: v.state, count: split.visits.length },
+        splitVisit: { ...(v.bookingId ? {bookingId:v.bookingId} : {}), id: v.id, percent: v.percent, state: v.state, count: split.visits.length },
         quote: {
           ...job.quote,
           c_total: values[index].value,

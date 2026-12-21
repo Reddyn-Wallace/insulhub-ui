@@ -59,6 +59,8 @@
     "src/lib/gmail/store.test.ts",
     "src/lib/gmail/extension.test.ts",
     "src/lib/awaiting-completion-ui.test.tsx",
+    "src/lib/calendar/booking.test.ts",
+    "src/lib/install-planning-route.test.ts",
     "src/lib/calendar/weather.test.ts",
     "src/lib/calendar/weather-route.test.ts",
     "src/lib/calendar/weather-ui.test.tsx",

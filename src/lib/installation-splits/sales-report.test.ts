@@ -67,8 +67,8 @@ it("counts sale once, splits install values across weeks, and keeps only remaini
   expect(first.report.sales[0].quote?.c_total).toBe(10000);
   expect(first.report.installs).toHaveLength(1);
   expect(first.report.installs[0].quote?.c_total).toBe(6000);
-  expect(first.report.upcoming.confirmed).toHaveLength(1);
-  expect(first.report.upcoming.confirmed[0].quote?.c_total).toBe(4000);
+  expect(first.report.upcoming.pencilled).toHaveLength(1);
+  expect(first.report.upcoming.pencilled[0].quote?.c_total).toBe(4000);
   expect(
     mocks.sql.mock.calls.some((call) =>
       call[0].join("").includes("SELECT payload, built_at"),

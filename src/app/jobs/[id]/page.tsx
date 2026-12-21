@@ -4,6 +4,8 @@ import { reviewTitle } from "@/lib/review-request";
 import { isInstalled } from "@/lib/awaiting-completion";
 import FeedbackCall from "@/components/FeedbackCall";
 import { recordCall } from "@/lib/feedback-call";
+import { BookingBadge, Confirmation } from "@/components/BookingBadge";
+import { bookingFor, labels, legacyStatus, statuses, type BookingStatus, type Planning } from "@/lib/booking";
 import InstallationVisits from "@/components/InstallationVisits";
 import type { SavedSplit } from "@/lib/installation-splits/projection";
 import { INSTALL_META_START, INSTALL_META_END, stripInstallMeta } from "@/lib/job-note-preview";
@@ -102,7 +104,8 @@ interface Job {
 interface InstallPlanningMeta {
   source?: "overlay";
   jobId?: string;
-  status: "confirmed" | "pencilled";
+  status: BookingStatus;
+  bookings?: Planning["bookings"];
   note: string;
   councilApprovalNA: boolean;
   installScope: "internal" | "external" | "both" | "";
@@ -337,21 +340,21 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 
-function parseInstallMeta(notes?: string | null): { status: "confirmed" | "pencilled"; note: string; councilApprovalNA: boolean; installScope: "internal" | "external" | "both" | "" } {
+function parseInstallMeta(notes?: string | null): { status: BookingStatus; note: string; councilApprovalNA: boolean; installScope: "internal" | "external" | "both" | "" } {
   const text = notes || "";
   const start = text.indexOf(INSTALL_META_START);
   const end = text.indexOf(INSTALL_META_END);
-  if (start === -1 || end === -1 || end < start) return { status: "confirmed", note: "", councilApprovalNA: false, installScope: "" };
+  if (start === -1 || end === -1 || end < start) return { status: "pencilled", note: "", councilApprovalNA: false, installScope: "" };
   const body = text.slice(start + INSTALL_META_START.length, end).trim();
   const statusMatch = body.match(/^status:\s*(.+)$/im);
   const noteMatch = body.match(/^note:[ \t]*([^\n]*?(?:\n(?![a-z_]+:).*)*)/im);
   const councilApprovalNAMatch = body.match(/^council_approval_na:\s*(.+)$/im);
   const installScopeMatch = body.match(/^install_scope:\s*(.+)$/im);
-  const rawStatus = (statusMatch?.[1] || "confirmed").trim().toLowerCase();
+  const rawStatus = (statusMatch?.[1] || "").trim().toLowerCase();
   const rawCouncilApprovalNA = (councilApprovalNAMatch?.[1] || "false").trim().toLowerCase();
   const rawInstallScope = (installScopeMatch?.[1] || "").trim().toLowerCase();
   return {
-    status: rawStatus === "pencilled" ? "pencilled" : "confirmed",
+    status: legacyStatus(rawStatus),
     note: (noteMatch?.[1] || "").trim(),
     councilApprovalNA: rawCouncilApprovalNA === "true" || rawCouncilApprovalNA === "yes" || rawCouncilApprovalNA === "1",
     installScope: rawInstallScope === "internal" || rawInstallScope === "external" || rawInstallScope === "both" ? rawInstallScope : "",
@@ -522,7 +525,7 @@ export default function JobDetailPage() {
   const [creatingFinalInvoice, setCreatingFinalInvoice] = useState(false);
   const [managerOverride, setManagerOverride] = useState("");
   const [managerAdjustment, setManagerAdjustment] = useState("");
-  const [installPlanningStatus, setInstallPlanningStatus] = useState<"confirmed" | "pencilled">("confirmed");
+  const [installPlanningStatus, setInstallPlanningStatus] = useState<BookingStatus>("pencilled");
   const [installPlanningScope, setInstallPlanningScope] = useState<"internal" | "external" | "both" | "">("");
   const [installPlanningNote, setInstallPlanningNote] = useState("");
   const [installPlanningMeta, setInstallPlanningMeta] = useState<InstallPlanningMeta | null>(null);
@@ -586,7 +589,7 @@ export default function JobDetailPage() {
     }
   }, [id]);
 
-  const saveInstallPlanningMeta = useCallback(async (next: { status?: InstallPlanningMeta["status"]; note?: string; councilApprovalNA?: boolean; installScope?: InstallPlanningMeta["installScope"] }) => {
+  const saveInstallPlanningMeta = useCallback(async (next: { bookingDate?: string | null; visitId?: string; status?: InstallPlanningMeta["status"]; note?: string; councilApprovalNA?: boolean; installScope?: InstallPlanningMeta["installScope"] }) => {
     const token = getToken();
     if (!token) throw new Error("Missing auth token");
 
@@ -598,7 +601,7 @@ export default function JobDetailPage() {
       },
       body: JSON.stringify({
         jobId: id,
-        status: next.status,
+        status: next.status, bookingDate: next.bookingDate, visitId: next.visitId,
         installScope: next.installScope,
         planningNote: next.note,
         councilApprovalNA: next.councilApprovalNA,
@@ -1795,7 +1798,7 @@ export default function JobDetailPage() {
       const shouldMoveToInstallation = !!nextInstallDate && !["INSTALLATION", "INVOICE", "COMPLETED"].includes(job?.stage || "");
       await Promise.all([
         saveInstallPlanningMeta({
-          status: installPlanningStatus,
+          status: installPlanningStatus, bookingDate: nextInstallDate,
           note: installPlanningNote,
           installScope: installPlanningScope || installMeta.installScope,
         }),
@@ -1844,6 +1847,7 @@ export default function JobDetailPage() {
           },
         }
       );
+      await saveInstallPlanningMeta({status:"pencilled", bookingDate:null});
       await load();
       closeSheet();
       const msg = { type: "success" as const, text: "Installation date removed." };
@@ -2203,6 +2207,7 @@ export default function JobDetailPage() {
       ? "In progress"
       : "No checksheet found";
   const installMeta = (installPlanningMeta || parseInstallMeta(job.notes)) as InstallPlanningMeta;
+  const booking = bookingFor(installMeta, job.installation?.installDate);
   const installScopeLabel = installMeta.installScope === "internal" ? "Internal" : installMeta.installScope === "external" ? "External" : installMeta.installScope === "both" ? "Internal + External" : "Not set";
   const councilApprovalMarkedNA = installMeta.councilApprovalNA;
   const hasCouncilApprovalFile = !!job.council?.files_CouncilApprovalLetters?.length;
@@ -2237,7 +2242,7 @@ export default function JobDetailPage() {
       action: () => {
         if (installationSplit) { document.getElementById("installation-visits")?.scrollIntoView({ behavior: "smooth" }); return; }
         setInstallDate(toDatetimeLocal(job.installation?.installDate));
-        setInstallPlanningStatus(installMeta.status);
+        setInstallPlanningStatus(booking.status);
         setInstallPlanningScope(installMeta.installScope || "");
         setInstallPlanningNote(installMeta.note);
         openSheet("installDate");
@@ -2552,7 +2557,34 @@ export default function JobDetailPage() {
 
         {activeDetailTab === "job" ? (
           <>
-            <InstallationVisits key={id} jobId={id} onLoaded={setInstallationSplit} />
+            {!installationSplit && job.installation?.installDate && (
+              <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                {installDateDisplay}
+                <BookingBadge status={job.stage === "COMPLETED" || job.installation.installStatus?.startsWith("INSTALLED_") ? "installed" : booking.status}/>
+                <Confirmation booking={booking}/>
+              </div>
+            )}
+            <InstallationVisits key={id} jobId={id} onLoaded={setInstallationSplit} renderBooking={visit => {
+              if (!visit.date || visit.state === "completed") return null;
+              const current = bookingFor(installMeta, visit.date, visit.bookingId ?? visit.id);
+              return <div className="flex flex-wrap items-center gap-2">
+                <BookingBadge status={current.status}/>
+                <select className="rounded-lg border bg-white p-1 text-xs" disabled={saving}
+                  aria-label={`Booking status for ${visit.date}`} value={current.status}
+                  onChange={async event => {
+                    const status = event.target.value as BookingStatus;
+                    setSaving(true);
+                    try {
+                      await saveInstallPlanningMeta({status, visitId:visit.bookingId ?? visit.id, bookingDate:visit.date});
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Could not save visit status");
+                    } finally { setSaving(false); }
+                  }}>
+                  {statuses.map(s => <option key={s} value={s}>{labels[s]}</option>)}
+                </select>
+                <Confirmation booking={current}/>
+              </div>;
+            }} />
             <Section title="Job checklist">
               <p className="text-xs text-gray-500 mb-2">Complete top to bottom. Each step shows if it is done, ready, in progress, or blocked.</p>
               <div className="space-y-1.5">
@@ -3470,7 +3502,7 @@ export default function JobDetailPage() {
         <div className="space-y-4">
           <InstallPlanningForm
             installDate={installDate}
-            onInstallDateChange={setInstallDate}
+            onInstallDateChange={value => { if (value !== installDate) setInstallPlanningStatus("pencilled"); setInstallDate(value); }}
             saving={saving}
             canCreateInvite={!!installDate}
             hasInstallDate={!!job.installation?.installDate}

@@ -65,7 +65,9 @@ async function ensureOverlaySchemaInternal() {
     CREATE TABLE IF NOT EXISTS job_install_planning (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       insulhub_job_id text NOT NULL UNIQUE,
-      status text NOT NULL DEFAULT 'confirmed',
+      status text NOT NULL DEFAULT 'pencilled',
+      bookings jsonb NOT NULL DEFAULT '{}',
+      booking_revision integer NOT NULL DEFAULT 0,
       install_scope text NOT NULL DEFAULT '',
       planning_note text NOT NULL DEFAULT '',
       council_approval_na boolean NOT NULL DEFAULT false,
@@ -80,7 +82,7 @@ async function ensureOverlaySchemaInternal() {
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now(),
       CONSTRAINT job_install_planning_status_check
-        CHECK (status IN ('pencilled', 'confirmed')),
+        CHECK (status IN ('pencilled', 'booked', 'confirmed')),
       CONSTRAINT job_install_planning_scope_check
         CHECK (install_scope IN ('', 'internal', 'external', 'both'))
     )

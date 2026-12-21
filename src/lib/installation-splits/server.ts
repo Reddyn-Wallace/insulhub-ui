@@ -123,6 +123,14 @@ export async function changeSplit(
       ? `${new Date().toISOString()} · ${actor} · ${h}`
       : h,
   );
+  // Reusing a previous day must never reactivate a stale confirmation.
+  next.visits = next.visits.map(visit => {
+    const old = existing?.visits.find(v => v.id === visit.id);
+    const bookingId = old && old.date === visit.date
+      ? old.bookingId
+      : `${visit.id}@${Number(input.version) + 1}`;
+    return bookingId ? { ...visit, bookingId } : visit;
+  });
   return saveSplit(next, Number(input.version), actor, {
     action: input.action,
     ...(input.action === "edit" ? { visits: next.visits } : {}),

@@ -99,7 +99,7 @@ it("shows normal scheduling on the Jobs card after collapsing a split to one vis
 
  expect(screen.getByText("Revisit needs scheduling")).toBeTruthy();
  expect(screen.getByText(/^Revisit · 40% remaining/)).toBeTruthy();
- expect(screen.getByRole("link").firstElementChild?.className).toContain("border-l-blue-500");
+ expect(screen.getByRole("link").firstElementChild?.className).toContain("border-l-red-500");
 
  const collapsed = editVisits(pendingSplit, [{ ...returnVisit, percent: 100 }]);
  const [singleVisit] = queueVisits([job], { [job._id]: { ...pendingSplit, ...collapsed } });

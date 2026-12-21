@@ -455,7 +455,7 @@ it("colours confirmed and pencilled installs differently and leaves missing book
   );
 });
 
-it("keeps the calendar's blue styling for split visits regardless of status", () => {
+it("matches each split visit to its installation or booking colour", () => {
   const job = {
     _id: "split",
     stage: "SCHEDULED",
@@ -490,7 +490,7 @@ it("keeps the calendar's blue styling for split visits regardless of status", ()
   render(<Schedule week={current} />);
   for (const status of ["Completed · 20%", "Pencilled · 80%"]) {
     expect(screen.getByText(status).closest("article")?.className).toContain(
-      "border-l-blue-500 bg-blue-50",
+      status.startsWith("Completed") ? "border-l-emerald-800 bg-emerald-100" : "border-l-amber-500 bg-amber-50",
     );
   }
 });
