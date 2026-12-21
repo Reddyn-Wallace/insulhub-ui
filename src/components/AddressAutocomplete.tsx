@@ -68,7 +68,18 @@ export default function AddressAutocomplete({
                 const params = new URLSearchParams({
                     q: query, countrycode: "NZ", limit: "12", lat: "-41.2865", lon: "174.7762",
                 });
-                const res = await fetch(`https://photon.komoot.io/api/?${params}`, { signal: controller.signal });
+                const signal = controller.signal;
+                // Staff can avoid cross-origin browser restrictions. Keep direct
+                // lookup available for partner forms and transient server errors.
+                let token: string | null = null;
+                try { token = window.localStorage?.getItem("token"); } catch { /* Storage may be disabled. */ }
+                const server = token ? await fetch("/api/address-search", {
+                    method: "POST", signal, redirect: "error",
+                    headers: { "Content-Type": "application/json", "x-access-token": token },
+                    body: JSON.stringify({ q: query }),
+                }).catch(() => null) : null;
+                if (signal.aborted) return;
+                const res = server?.ok ? server : await fetch(`https://photon.komoot.io/api/?${params}`, { signal });
                 if (!res.ok) throw new Error("Address search unavailable");
                 const data = await res.json();
                 if (controller.signal.aborted) return;
