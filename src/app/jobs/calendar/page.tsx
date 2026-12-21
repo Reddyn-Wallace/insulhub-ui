@@ -13,8 +13,8 @@ import BottomSheet from "@/components/BottomSheet";
 import { CalendarRainBadge, CalendarRainDetails, type WeatherDay } from "@/components/CalendarRain";
 import { weatherLocationForAddress, type CalendarWeather, type WeatherLocation } from "@/lib/calendar/weather";
 import InstallPlanningForm, { InstallPlanningActions } from "@/components/InstallPlanningForm";
-import { BookingBadge, BookingFilter, Confirmation } from "@/components/BookingBadge";
-import { bookingFor, cards, type BookingStatus, type DisplayStatus, type Planning } from "@/lib/booking";
+import { BookingBadge, Confirmation } from "@/components/BookingBadge";
+import { bookingFor, cards, type BookingStatus, type Planning } from "@/lib/booking";
 import { parseInstallMeta } from "@/lib/install-planning";
 import { useAppDialog } from "@/components/AppDialog";
 
@@ -269,7 +269,6 @@ export default function JobsCalendarPage() {
   });
   const [selectedJob, setSelectedJob] = useState<CalendarJob | null>(null);
   const [installStatus, setInstallStatus] = useState<BookingStatus>("pencilled");
-  const [bookingFilter, setBookingFilter] = useState<DisplayStatus | "">("");
   const [installScope, setInstallScope] = useState<"internal" | "external" | "both" | "">("");
   const [installMetaNote, setInstallMetaNote] = useState("");
   const [installDate, setInstallDate] = useState("");
@@ -852,7 +851,6 @@ export default function JobsCalendarPage() {
     for (const job of jobs) {
       const key = calendarDay(job.installation?.installDate);
       if (!key) continue;
-      if (bookingFilter && bookingFilter !== (isCompleteForCalendar(job) ? "installed" : getInstallPlanning(job).status)) continue;
       const arr = map.get(key) || [];
       arr.push(job);
       map.set(key, arr);
@@ -865,7 +863,7 @@ export default function JobsCalendarPage() {
       });
     }
     return map;
-  }, [jobs, bookingFilter, getInstallPlanning]);
+  }, [jobs]);
 
   const weeks = useMemo(() => {
     const monthStart = startOfMonth(monthCursor);
@@ -893,7 +891,7 @@ export default function JobsCalendarPage() {
         const date = addDays(cursor, idx);
         const key = dateKeyLocal(date);
         const dayJobs = jobsByDay.get(key) || [];
-        const dayPlaceholders = bookingFilter ? [] : placeholdersByDay.get(key) || [];
+        const dayPlaceholders = placeholdersByDay.get(key) || [];
         const items = [
           ...dayJobs.map((job) => ({
             type: "job" as const,
@@ -935,7 +933,7 @@ export default function JobsCalendarPage() {
     }
 
     return rows;
-  }, [jobsByDay, monthCursor, placeholdersByDay, range, bookingFilter]);
+  }, [jobsByDay, monthCursor, placeholdersByDay, range]);
 
   const [forecasts, setForecasts] = useState<CalendarWeather | null>(null);
   const [selectedWeatherDay, setSelectedWeatherDay] = useState<string | null>(null);
@@ -1094,7 +1092,6 @@ export default function JobsCalendarPage() {
             </button>
           </div>
         </div>
-        <BookingFilter value={bookingFilter} onChange={setBookingFilter}/>
       </div>
 
       <div className="px-4 py-4">

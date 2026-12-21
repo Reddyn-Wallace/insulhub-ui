@@ -7,7 +7,6 @@ import dynamic from "next/dynamic";
 import { gql } from "@/lib/graphql";
 import { JOBS_QUERY } from "@/lib/queries";
 import StageTabs from "@/components/StageTabs";
-import { BookingFilter } from "@/components/BookingBadge";
 import { bookingFor, type DisplayStatus, type Planning } from "@/lib/booking";
 import { parseInstallMeta } from "@/lib/install-planning";
 import { isInstalled } from "@/lib/awaiting-completion";
@@ -83,7 +82,6 @@ function JobsPageContent() {
   const jobs = stageHydrated ? result.jobs : noJobs;
   const [planning, setPlanning] = useState<Record<string, Planning> | null>(null);
   const [planningError, setPlanningError] = useState(false);
-  const bookingFilter = activeStage === "JOBS" && !searchMode ? searchParams.get("booking") : "";
   useEffect(() => {
     const token = localStorage.getItem("token");
     if (!token || activeStage !== "JOBS") return;
@@ -107,9 +105,9 @@ function JobsPageContent() {
     return () => controller.abort();
   }, [jobs, activeStage]);
   const statusFor = useCallback((job: Job): DisplayStatus | undefined => {
-    if (activeStage !== "JOBS") return;
+    if (activeStage !== "JOBS" || !job.installation?.installDate) return;
     if (job.splitVisit ? job.splitVisit.state === "completed" : isInstalled(job)) return "installed";
-    if (!planning || !job.installation?.installDate) return;
+    if (!planning) return;
     return bookingFor(planning[job._id] || parseInstallMeta(job.notes), job.installation.installDate, job.splitVisit?.bookingId ?? job.splitVisit?.id).status;
   }, [activeStage, planning]);
   const [users, setUsers] = useState<User[]>([]);
@@ -445,7 +443,6 @@ function JobsPageContent() {
 
   // Client-side sub-tab filter
   const filtered = useMemo(() => jobs.filter((job) => {
-    if (bookingFilter && planning && statusFor(job) !== bookingFilter) return false;
     if (salespersonFilters.length > 0 && !salespersonFilters.includes(job.lead?.allocatedTo?._id || UNASSIGNED_SALESPERSON)) return false;
     if (leadSourceFilters.length > 0) {
       const jobLeadSources = (job.lead?.leadSource || []).map(normalizeLeadSourceValue).filter(Boolean);
@@ -461,7 +458,7 @@ function JobsPageContent() {
       return subTab === status;
     }
     return true;
-  }), [bookingFilter, planning, statusFor, activeStage, hasQuoteDates, hasQuoteValues, jobs, leadSourceFilters, quoteRanges, salespersonFilters, searchMode, subTab]);
+  }), [activeStage, hasQuoteDates, hasQuoteValues, jobs, leadSourceFilters, quoteRanges, salespersonFilters, searchMode, subTab]);
 
   const sortedJobs = useMemo(() => {
     const leadSortTs = (job: Job) => new Date(job.createdAt || job.updatedAt).getTime();
@@ -730,15 +727,9 @@ function JobsPageContent() {
             Sort: {activeStage === "QUOTE" ? "Quote date" : activeStage === "JOBS" || activeStage === "COMPLETED" ? "Install date" : "Created"} {sortOrder === "newest" ? "Latest first" : "Earliest first"}
           </button>
         </div>
-        {activeStage === "JOBS" && !searchMode && <>
-          {planningError ? <p role="alert" className="mt-2 text-sm text-amber-800">Booking status unavailable. Showing all statuses.</p> :
-            <BookingFilter value={(bookingFilter || "") as DisplayStatus | ""} onChange={value => {
-              const params = new URLSearchParams(searchParams.toString());
-              if (value) params.set("booking", value); else params.delete("booking");
-              params.delete("page");
-              router.replace("/jobs?" + params.toString(), {scroll:false});
-            }}/>}
-        </>}
+        {activeStage === "JOBS" && planningError && (
+          <p role="alert" className="mt-2 text-sm text-amber-800">Booking status unavailable.</p>
+        )}
         {activeFilterCount > 0 && !filtersOpen && (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {salespersonFilters.length > 0 && (

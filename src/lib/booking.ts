@@ -32,14 +32,14 @@ export function bookingFor(plan: Planning, date?: string | null, visitId?: strin
 
 export const labels = { pencilled: "Pencilled", booked: "Booked", confirmed: "Confirmed", installed: "Installed" };
 export const cards = {
-  pencilled: "border-amber-200 border-l-amber-500 bg-amber-50",
-  booked: "border-blue-200 border-l-blue-500 bg-blue-50",
-  confirmed: "border-emerald-200 border-l-emerald-500 bg-white",
-  installed: "border-emerald-300 border-l-emerald-800 bg-emerald-100",
+  pencilled: "border-yellow-300 border-l-[#E4B300] bg-[#FFF9DC]",
+  booked: "border-orange-200 border-l-[#E85D04] bg-[#FFE8D6]",
+  confirmed: "border-[#B6D3BC] border-l-[#448157] bg-[#EDF5EF]",
+  installed: "border-[#A3C3AD] border-l-[#24543B] bg-[#D2E4D8]",
 };
 export const badges = {
-  pencilled: "bg-amber-100 text-amber-900 border-amber-300",
-  booked: "bg-blue-100 text-blue-900 border-blue-300",
-  confirmed: "bg-emerald-600 text-white border-emerald-600",
-  installed: "bg-emerald-900 text-white border-emerald-900",
+  pencilled: "bg-[#FFEF9F] text-[#654900] border-[#E4B300]",
+  booked: "bg-[#E85D04] text-[#271000] border-[#CE5000]",
+  confirmed: "bg-white text-[#285F39] border-[#448157]",
+  installed: "bg-[#24543B] text-white border-[#24543B]",
 };

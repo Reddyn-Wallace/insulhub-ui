@@ -1,5 +1,7 @@
 "use client";
 
+import { cards } from "@/lib/booking";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   addDays,
@@ -133,9 +135,7 @@ function MetricCard({
       "rounded-xl border px-4 py-3 shadow-sm",
       tone === "brand" && "border-[#1a3a4a] bg-[#1a3a4a] text-white",
       tone === "orange" && "border-[#e85d04]/20 bg-orange-50 text-gray-950",
-      tone === "pencilled" && "border-amber-300 bg-amber-50 text-gray-950",
-      tone === "booked" && "border-blue-300 bg-blue-50 text-gray-950",
-      tone === "confirmed" && "border-emerald-500 bg-white text-emerald-800",
+      (tone === "pencilled" || tone === "booked" || tone === "confirmed") && `border-l-4 text-gray-950 ${cards[tone]}`,
       tone === "neutral" && "border-gray-100 bg-white text-gray-950"
     )}>
       <div className={classNames("text-[10px] font-semibold uppercase tracking-widest", tone === "brand" ? "text-white/70" : "text-gray-500")}>

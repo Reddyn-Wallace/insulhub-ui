@@ -182,7 +182,7 @@ export default function JobCard({ job, bookingStatus }: { job: Job; bookingStatu
   const cardStyle = STATUS_STYLE[cardState] || STATUS_STYLE.NEW;
   const revisit = job.splitVisit?.count === 1 ? undefined : job.splitVisit;
   const awaitingCompletion = !revisit && isInstallWorkflowTab && isAwaitingCompletion(job);
-  const cardBorder = bookingStatus ? cards[bookingStatus] : awaitingCompletion ? "border-l-amber-500" : missingInstallDate ? "border-l-red-500" : cardStyle.border;
+  const cardBorder = bookingStatus ? cards[bookingStatus] : missingInstallDate ? "border-l-red-500" : awaitingCompletion ? "border-l-amber-500" : cardStyle.border;
   const ebaStatus = job.ebaForm?.clientApproved
     ? "Signed"
     : job.ebaLastSentAt
@@ -240,7 +240,7 @@ export default function JobCard({ job, bookingStatus }: { job: Job; bookingStatu
       onFocus={prefetchOnIntent}
       onClick={prefetchDetail}
     >
-      <div className={`rounded-xl shadow-sm border border-gray-100 border-l-4 ${cardBorder} ${bookingStatus ? "" : awaitingCompletion ? "bg-amber-50" : missingInstallDate ? "bg-red-50/40" : "bg-white"} px-3 py-2.5 mb-2 active:bg-gray-50 transition-colors cursor-pointer`}>
+      <div className={`rounded-xl shadow-sm border border-gray-100 border-l-4 ${cardBorder} ${bookingStatus ? "" : missingInstallDate ? "bg-red-50/40" : awaitingCompletion ? "bg-amber-50" : "bg-white"} px-3 py-2.5 mb-2 active:bg-gray-50 transition-colors cursor-pointer`}>
         <div className="flex items-start justify-between gap-3 mb-1">
           <div className="min-w-0">
             <p className="font-semibold text-gray-900 text-[15px] leading-tight truncate">{c?.name || "Unknown"}</p>
