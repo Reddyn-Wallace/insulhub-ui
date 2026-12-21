@@ -169,7 +169,7 @@ export default function InstallPlanningForm({
           {statuses.map(value => (
             <button key={value} type="button" aria-pressed={value === status}
               onClick={() => onStatusChange(value)}
-              className={`rounded-lg border py-2.5 text-xs sm:text-sm font-semibold ${value === status ? badges[value] : "bg-white border-gray-200 text-gray-700"}`}>
+              className={`rounded-lg border py-2.5 text-xs sm:text-sm font-semibold ${value === status ? `ring-2 ring-slate-600 ring-offset-1 ${badges[value]}` : "bg-white border-gray-200 text-gray-700"}`}>
               {labels[value]}
             </button>
           ))}

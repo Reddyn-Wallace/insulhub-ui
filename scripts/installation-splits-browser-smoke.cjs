@@ -161,7 +161,11 @@ const base =
       await page.getByRole("button",{name:"Pencilled",exact:true}).waitFor();
       await page.getByText("Planning notes",{exact:true}).waitFor();
       assert.equal(await page.getByText("Usage reporting",{exact:true}).count(),0);
-      await page.getByRole("button",{name:"Pencilled",exact:true}).click();
+      for (const name of ["Booked", "Confirmed", "Pencilled"]) {
+        const option = page.getByRole("button",{name,exact:true});
+        await option.click();
+        assert.equal(await option.getAttribute("aria-pressed"), "true");
+      }
       await page.getByRole("button",{name:"Internal",exact:true}).click();
       await page.locator("textarea").fill("Keep normal planning notes");
       await page.getByRole("button",{name:"Save",exact:true}).click();
@@ -170,14 +174,12 @@ const base =
       await page.getByText("Split job · 40%", { exact: true }).waitFor();
       const splitCard = page.locator('[data-split-visit="true"]').filter({hasText:"Split job · 40%"});
       const completedCard = page.locator('[data-split-visit="true"]').filter({hasText:"Split job · 60%"});
-      assert((await completedCard.getAttribute("class")).includes("bg-emerald-100"));
-      assert((await splitCard.getAttribute("class")).includes("bg-amber-50"));
+      assert((await completedCard.getAttribute("class")).includes("bg-[#D2E4D8]"));
+      assert((await splitCard.getAttribute("class")).includes("bg-[#FFF9DC]"));
       await splitCard.getByText("Split job · 40%", { exact: true }).waitFor();
-      await page.getByRole("button", {name:"Filter by Pencilled"}).click();
-      assert.equal(await completedCard.count(), 0);
-      await splitCard.waitFor();
-      await page.getByRole("button", {name:"All installations"}).click();
-      await completedCard.waitFor();
+      assert.equal(await page.getByRole("group", { name:"Filter by installation status" }).count(), 0);
+      assert.equal(await completedCard.isVisible(), true);
+      assert.equal(await splitCard.isVisible(), true);
       assert.equal(split.visits[0].percent, 60);
       await page.goto(base + "/jobs/reports");
       const run = page.getByRole("button", {

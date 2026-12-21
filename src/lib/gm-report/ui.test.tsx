@@ -426,7 +426,7 @@ it("still shows known bag usage when non-revenue work has no COGS percentage", a
   expect(screen.getByRole("tooltip").textContent).toBe("1 bag");
 });
 
-it("colours confirmed and pencilled installs differently and leaves missing booking status neutral", () => {
+it("distinguishes the three booking colours and leaves missing booking status neutral", () => {
   const scheduled = {
     stage: "SCHEDULED",
     quote: { c_total: 1150, wall: { SQM: 80, c_bagCount: 10 } },
@@ -437,6 +437,7 @@ it("colours confirmed and pencilled installs differently and leaves missing book
     [
       { ...scheduled, _id: "confirmed", bookingStatus: "confirmed" },
       { ...scheduled, _id: "pencilled", bookingStatus: "pencilled" },
+      { ...scheduled, _id: "booked", bookingStatus: "booked" },
       { ...scheduled, _id: "unknown" },
     ],
     {},
@@ -445,10 +446,14 @@ it("colours confirmed and pencilled installs differently and leaves missing book
   ).upcoming[0];
   render(<Schedule week={week} />);
   expect(screen.getByText("Confirmed").closest("article")?.className).toContain(
-    "border-l-emerald-500",
+    "bg-[#EDF5EF]",
+  );
+  expect(screen.getByText("Confirmed").className).toContain("bg-white");
+  expect(screen.getByText("Booked").closest("article")?.className).toContain(
+    "bg-[#FFE8D6]",
   );
   expect(screen.getByText("Pencilled").closest("article")?.className).toContain(
-    "border-l-amber-500",
+    "bg-[#FFF9DC]",
   );
   expect(screen.getByText("Planned").closest("article")?.className).toContain(
     "border-l-slate-300",
@@ -490,7 +495,7 @@ it("matches each split visit to its installation or booking colour", () => {
   render(<Schedule week={current} />);
   for (const status of ["Completed · 20%", "Pencilled · 80%"]) {
     expect(screen.getByText(status).closest("article")?.className).toContain(
-      status.startsWith("Completed") ? "border-l-emerald-800 bg-emerald-100" : "border-l-amber-500 bg-amber-50",
+      status.startsWith("Completed") ? "bg-[#D2E4D8]" : "bg-[#FFF9DC]",
     );
   }
 });
