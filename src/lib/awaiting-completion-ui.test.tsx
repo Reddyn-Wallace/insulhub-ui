@@ -32,7 +32,7 @@ it("keeps installed and upcoming jobs together until completed", async () => {
   expect(screen.getByText("Installed customer").closest("a")?.textContent).toContain("To call");
   expect(screen.getByText("Pending customer").closest("a")?.textContent).toContain("After install");
   expect(screen.getByText("Pending customer")).toBeTruthy();
-  expect(screen.getByText("Installed customer").closest("a")?.firstElementChild?.className).toContain("bg-amber-50");
+  expect(screen.getByText("Installed customer").closest("a")?.firstElementChild?.className).toContain("bg-emerald-100");
   expect(screen.getByRole("button", { name: /Sort: Install date Earliest first/ })).toBeTruthy();
   expect(screen.getByText("Installed customer").closest("a")?.getAttribute("href")).toContain("returnTo=%2Fjobs%3Fstage%3DJOBS");
 });

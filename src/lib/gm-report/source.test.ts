@@ -348,9 +348,9 @@ it("uses calendar booking status with planning records taking precedence over le
       snapshot.upcoming[0].rows.map((row) => [row.jobId, row.bookingStatus]),
     ),
   ).toEqual({
-    overridden: "confirmed",
+    overridden: "booked",
     legacy: "pencilled",
-    default: "confirmed",
+    default: "pencilled",
   });
   expect(snapshot.upcoming[0].sqm).toBe(240);
 });

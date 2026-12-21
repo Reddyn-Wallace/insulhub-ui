@@ -1,4 +1,6 @@
 import "server-only";
+import { bookingFor, type Planning } from "../booking";
+import { parseInstallMeta } from "../install-planning";
 import { reconcileKnownSplits } from "@/lib/installation-splits/reconcile";
 import { readSplits } from "@/lib/installation-splits/store";
 import { projectVisits } from "@/lib/installation-splits/projection";
@@ -15,6 +17,7 @@ import {
 } from "./sales-installs-types";
 
 type InstallPlanningRow = {
+  bookings?: Planning["bookings"];
   insulhub_job_id?: unknown;
   status?: unknown;
 };
@@ -22,7 +25,7 @@ type InstallPlanningRow = {
 type ReportCacheStatus = ReportResponse["cache"]["status"];
 
 const INSULHUB_GRAPHQL_URL = "https://api.insulhub.nz/graphql";
-const REPORT_KEY = "sales-installs-v2";
+const REPORT_KEY = "sales-installs-v3";
 const REPORT_STAGES = ["LEAD", "QUOTE", "SCHEDULED", "INSTALLATION", "INVOICE", "COMPLETED"];
 const SCHEDULED_STAGES = new Set(["SCHEDULED", "INSTALLATION", "INVOICE"]);
 const INSTALL_REPORT_STAGES = new Set(["SCHEDULED", "INSTALLATION", "INVOICE", "COMPLETED"]);
@@ -104,16 +107,6 @@ function isActivePipelineJob(job: ReportJob): boolean {
     && !["INSTALLED_AS_QUOTED", "INSTALLED_WITH_VARIATIONS_FROM_QUOTE"].includes(job.installation?.installStatus || "");
 }
 
-function parseInstallMetaStatus(notes?: string | null): "confirmed" | "pencilled" | null {
-  const text = notes || "";
-  const start = text.indexOf("[INSTALL_META]");
-  const end = text.indexOf("[/INSTALL_META]");
-  if (start === -1 || end === -1 || end < start) return null;
-  const body = text.slice(start, end);
-  const statusMatch = body.match(/^status:\s*(.+)$/im);
-  return statusMatch?.[1]?.trim().toLowerCase() === "pencilled" ? "pencilled" : "confirmed";
-}
-
 async function insulhubGql<T>(token: string, query: string, variables?: Record<string, unknown>): Promise<T> {
   const response = await fetch(INSULHUB_GRAPHQL_URL, {
     method: "POST",
@@ -137,21 +130,21 @@ async function insulhubGql<T>(token: string, query: string, variables?: Record<s
   return json.data as T;
 }
 
-async function fetchInstallPlanningStatuses(jobIds: string[]): Promise<Record<string, "confirmed" | "pencilled">> {
+async function fetchInstallPlanningStatuses(jobIds: string[]): Promise<Record<string, Planning>> {
   if (jobIds.length === 0) return {};
 
   const rows = await overlaySql`
-    SELECT insulhub_job_id, status
+    SELECT insulhub_job_id, status, bookings
     FROM job_install_planning
     WHERE insulhub_job_id = ANY(${jobIds}::text[])
   `;
 
-  const statuses: Record<string, "confirmed" | "pencilled"> = {};
+  const statuses: Record<string, Planning> = {};
   for (const row of rows as InstallPlanningRow[]) {
     const jobId = String(row.insulhub_job_id || "");
     const status = String(row.status || "");
-    if (jobId && (status === "confirmed" || status === "pencilled")) {
-      statuses[jobId] = status;
+    if (jobId && (status === "confirmed" || status === "booked" || status === "pencilled")) {
+      statuses[jobId] = {status, bookings: row.bookings};
     }
   }
   return statuses;
@@ -336,10 +329,14 @@ async function buildReport(token: string, fromDate: string, toDate: string): Pro
   const upcomingJobs = visitJobs.filter(job=>job.splitVisit ? job.splitVisit.state === "planned" : isActivePipelineJob(job));
   const upcomingWithDates = upcomingJobs.filter((job) => !!toNzDateKey(job.installation?.installDate));
   const planningStatuses = await fetchInstallPlanningStatuses(upcomingWithDates.map((job) => job._id));
+  const byStatus = {pencilled: [] as ReportJob[], booked: [] as ReportJob[], confirmed: [] as ReportJob[]};
+  for (const job of upcomingWithDates) {
+    const plan = planningStatuses[job._id] || parseInstallMeta(job.notes);
+    byStatus[bookingFor(plan, job.installation?.installDate, job.splitVisit?.bookingId ?? job.splitVisit?.id).status].push(job);
+  }
   const upcoming = {
     unscheduled: upcomingJobs.filter((job) => !toNzDateKey(job.installation?.installDate)),
-    pencilled: upcomingWithDates.filter((job) => (planningStatuses[job._id] || parseInstallMetaStatus(job.notes)) === "pencilled"),
-    confirmed: upcomingWithDates.filter((job) => (planningStatuses[job._id] || parseInstallMetaStatus(job.notes) || "confirmed") === "confirmed"),
+    ...byStatus,
   };
 
   return { leads, sales, installs, upcoming };

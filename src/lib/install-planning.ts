@@ -1,3 +1,5 @@
+import { legacyStatus, type BookingStatus } from "./booking";
+
 export type InstallPlanningDetails = {
   accessNotes: string;
   parkingNotes: string;
@@ -10,7 +12,7 @@ export type InstallPlanningDetails = {
 };
 
 export type InstallPlanningPayload = InstallPlanningDetails & {
-  status: "confirmed" | "pencilled";
+  status: BookingStatus;
   installScope: "" | "internal" | "external" | "both";
   planningNote: string;
   councilApprovalNA: boolean;
@@ -87,7 +89,7 @@ export function buildInstallPlanningSummaryLines(input?: Partial<InstallPlanning
   return lines;
 }
 
-export type InstallBookingStatus = "confirmed" | "pencilled";
+export type InstallBookingStatus = BookingStatus;
 
 const INSTALL_META_START = "[INSTALL_META]";
 const INSTALL_META_END = "[/INSTALL_META]";
@@ -97,7 +99,7 @@ export function parseInstallMeta(notes?: string | null): { status: InstallBookin
   const start = text.indexOf(INSTALL_META_START);
   const end = text.indexOf(INSTALL_META_END);
   if (start === -1 || end === -1 || end < start) {
-    return { status: "confirmed", note: "", scope: "" };
+    return { status: "pencilled", note: "", scope: "" };
   }
 
   const body = text
@@ -107,10 +109,10 @@ export function parseInstallMeta(notes?: string | null): { status: InstallBookin
   const statusMatch = body.match(/^status:\s*(.+)$/im);
   const noteMatch = body.match(/^note:\s*([\s\S]*?)(?:\n[a-z_]+:|$)/im);
   const scopeMatch = body.match(/^install_scope:\s*(.+)$/im);
-  const rawStatus = (statusMatch?.[1] || "confirmed").trim().toLowerCase();
+  const rawStatus = (statusMatch?.[1] || "").trim().toLowerCase();
   const rawScope = (scopeMatch?.[1] || "").trim().toLowerCase();
   return {
-    status: rawStatus === "pencilled" ? "pencilled" : "confirmed",
+    status: legacyStatus(rawStatus),
     note: (noteMatch?.[1] || "").trim(),
     scope: rawScope === "internal" || rawScope === "external" || rawScope === "both" ? rawScope : "",
   };

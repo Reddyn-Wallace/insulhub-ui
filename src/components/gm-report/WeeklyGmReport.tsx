@@ -666,7 +666,7 @@ export default function WeeklyGmReport() {
                     <p className="mt-1 text-sm text-slate-500">
                       {w.rows.some((row) => row.completed)
                         ? "Scheduled work · actuals where available"
-                        : "Forecast · pencilled and confirmed"}
+                        : "Forecast · pencilled, booked and confirmed"}
                       {" · "}
                       <strong>{sqm(w.sqm)} m²</strong>
                     </p>
@@ -702,7 +702,7 @@ export default function WeeklyGmReport() {
               ))}
             </div>
             <p className="mt-4 text-xs text-slate-500">
-              Pencilled and confirmed combined · 80 m²/day · 5 days/week.
+              Pencilled, booked and confirmed combined · 80 m²/day · 5 days/week.
               Pipeline as at{" "}
               {new Date(s.builtAt).toLocaleDateString("en-NZ", {
                 timeZone: "Pacific/Auckland",

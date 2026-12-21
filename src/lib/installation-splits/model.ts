@@ -1,4 +1,5 @@
 export type Visit = {
+  bookingId?: string;
   id: string;
   date: string | null;
   percent: number;

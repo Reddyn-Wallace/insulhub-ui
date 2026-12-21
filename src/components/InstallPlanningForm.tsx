@@ -1,6 +1,7 @@
 "use client";
 
-export type InstallPlanningStatus = "confirmed" | "pencilled";
+import { badges, labels, statuses, type BookingStatus } from "@/lib/booking";
+export type InstallPlanningStatus = BookingStatus;
 export type InstallPlanningScope = "internal" | "external" | "both" | "";
 
 const DEFAULT_TIME = "09:00";
@@ -164,22 +165,16 @@ export default function InstallPlanningForm({
 
       <section>
         <div className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-2">Booking status</div>
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => onStatusChange("pencilled")}
-            className={`py-2.5 rounded-lg text-sm font-semibold border ${status === "pencilled" ? "bg-amber-50 text-amber-700 border-amber-300" : "bg-white text-gray-700 border-gray-200"}`}
-          >
-            Pencilled
-          </button>
-          <button
-            type="button"
-            onClick={() => onStatusChange("confirmed")}
-            className={`py-2.5 rounded-lg text-sm font-semibold border ${status === "confirmed" ? "bg-emerald-50 text-emerald-700 border-emerald-300" : "bg-white text-gray-700 border-gray-200"}`}
-          >
-            Confirmed
-          </button>
+        <div className="grid grid-cols-3 gap-1.5">
+          {statuses.map(value => (
+            <button key={value} type="button" aria-pressed={value === status}
+              onClick={() => onStatusChange(value)}
+              className={`rounded-lg border py-2.5 text-xs sm:text-sm font-semibold ${value === status ? badges[value] : "bg-white border-gray-200 text-gray-700"}`}>
+              {labels[value]}
+            </button>
+          ))}
         </div>
+        <p className="mt-1.5 text-xs text-gray-600">{status === "pencilled" ? "Internal hold" : status === "booked" ? "Date agreed with the customer" : "Final check completed with the customer"}</p>
       </section>
 
       <section>

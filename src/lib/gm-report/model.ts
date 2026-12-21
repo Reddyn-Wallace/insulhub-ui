@@ -1,3 +1,4 @@
+import { bookingFor } from "../booking";
 import { materialGapNeedsReview, materialUsage, roundBags, validBags } from "../material-usage";
 import { calendarRows } from "../installation-splits/model";
 import { CALENDAR_STAGES } from "../installation-splits/views";
@@ -349,7 +350,7 @@ function project(
       date: visit.date || "",
       percent: visit.percent,
       completed: recordedComplete || assumedCompleted,
-      bookingStatus: job.bookingStatus,
+      bookingStatus: job.planning ? bookingFor(job.planning, visit.date, split ? split.visits[index].bookingId ?? visit.id : undefined).status : job.bookingStatus,
       ...(assumedCompleted ? { assumedCompleted: true } : {}),
       wallSqm: money(w * share),
       ceilingSqm: money(c * share),

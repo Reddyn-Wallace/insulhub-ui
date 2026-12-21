@@ -47,6 +47,7 @@ export type ReportResult = {
   upcoming: {
     unscheduled: ReportJob[];
     pencilled: ReportJob[];
+    booked: ReportJob[];
     confirmed: ReportJob[];
   };
 };

@@ -13,6 +13,8 @@ import BottomSheet from "@/components/BottomSheet";
 import { CalendarRainBadge, CalendarRainDetails, type WeatherDay } from "@/components/CalendarRain";
 import { weatherLocationForAddress, type CalendarWeather, type WeatherLocation } from "@/lib/calendar/weather";
 import InstallPlanningForm, { InstallPlanningActions } from "@/components/InstallPlanningForm";
+import { BookingBadge, BookingFilter, Confirmation } from "@/components/BookingBadge";
+import { bookingFor, cards, type BookingStatus, type DisplayStatus, type Planning } from "@/lib/booking";
 import { parseInstallMeta } from "@/lib/install-planning";
 import { useAppDialog } from "@/components/AppDialog";
 
@@ -30,9 +32,10 @@ interface CalendarPlaceholder {
 }
 
 interface InstallPlanningMeta {
+  bookings?: Planning["bookings"];
   source?: "overlay";
   jobId?: string;
-  status: "confirmed" | "pencilled";
+  status: BookingStatus;
   note: string;
   scope: "internal" | "external" | "both" | "";
 }
@@ -40,8 +43,9 @@ interface InstallPlanningMeta {
 type InstallScope = InstallPlanningMeta["scope"];
 
 interface InstallPlanningApiRow {
+  bookings?: Planning["bookings"];
   jobId?: string;
-  status?: "confirmed" | "pencilled";
+  status?: BookingStatus;
   note?: string;
   installScope?: "internal" | "external" | "both" | "";
   scope?: "internal" | "external" | "both" | "";
@@ -51,7 +55,8 @@ function toCalendarInstallPlanning(row: InstallPlanningApiRow): InstallPlanningM
   return {
     source: "overlay",
     jobId: row.jobId,
-    status: row.status || "confirmed",
+    status: row.status || "pencilled",
+    bookings: row.bookings,
     note: row.note || "",
     scope: row.installScope || row.scope || "",
   };
@@ -263,7 +268,8 @@ export default function JobsCalendarPage() {
     note: "",
   });
   const [selectedJob, setSelectedJob] = useState<CalendarJob | null>(null);
-  const [installStatus, setInstallStatus] = useState<"confirmed" | "pencilled">("confirmed");
+  const [installStatus, setInstallStatus] = useState<BookingStatus>("pencilled");
+  const [bookingFilter, setBookingFilter] = useState<DisplayStatus | "">("");
   const [installScope, setInstallScope] = useState<"internal" | "external" | "both" | "">("");
   const [installMetaNote, setInstallMetaNote] = useState("");
   const [installDate, setInstallDate] = useState("");
@@ -383,12 +389,13 @@ export default function JobsCalendarPage() {
   };
 
   const getInstallPlanning = useCallback((job: CalendarJob): InstallPlanningMeta => {
-    return installPlanningByJobId[job._id] || parseInstallMeta(job.notes);
+    const plan = installPlanningByJobId[job._id] || parseInstallMeta(job.notes);
+    return { ...plan, status: bookingFor(plan, job.installation?.installDate, job.splitVisit?.bookingId ?? job.splitVisit?.id).status };
   }, [installPlanningByJobId]);
 
   const saveInstallPlanningMeta = useCallback(async (
     jobId: string,
-    planning: Partial<InstallPlanningMeta>,
+    planning: Partial<InstallPlanningMeta>, bookingDate?: string | null, visitId?: string,
   ) => {
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
     if (!token) throw new Error("Missing auth token");
@@ -401,7 +408,7 @@ export default function JobsCalendarPage() {
       },
       body: JSON.stringify({
         jobId,
-        status: planning.status,
+        status: planning.status, bookingDate, visitId,
         installScope: planning.scope,
         planningNote: planning.note,
       }),
@@ -779,10 +786,11 @@ export default function JobsCalendarPage() {
       if (nextPlanning.scope !== original.scope) changed.scope = nextPlanning.scope;
       if (nextPlanning.note !== original.note) changed.note = nextPlanning.note;
       const installDateChanged = !selectedJob.installationSplit && !sameInstallDate(selectedJob.installation?.installDate, nextInstallDate);
+      if (installDateChanged) changed.status = nextPlanning.status;
       const job = selectedJob;
       const requests: Promise<unknown>[] = [];
       if (Object.keys(changed).length) {
-        requests.push(saveInstallPlanningMeta(job._id, installPlanningByJobId[job._id] ? changed : nextPlanning));
+        requests.push(saveInstallPlanningMeta(job._id, installPlanningByJobId[job._id] ? changed : nextPlanning, job.splitVisit ? job.installation?.installDate : nextInstallDate, job.splitVisit?.bookingId ?? job.splitVisit?.id));
       }
       if (installDateChanged) {
         requests.push(gql<{ updateJob: CalendarJob }>(UPDATE_INSTALLATION, {
@@ -828,6 +836,7 @@ export default function JobsCalendarPage() {
         },
       }, { calendarCacheHandled: true });
       updateJob(selectedJob._id, []);
+      await saveInstallPlanningMeta(selectedJob._id, {status:"pencilled"}, null);
       setInstallDate("");
       setSheetOpen(false);
       setSelectedJob(null);
@@ -843,6 +852,7 @@ export default function JobsCalendarPage() {
     for (const job of jobs) {
       const key = calendarDay(job.installation?.installDate);
       if (!key) continue;
+      if (bookingFilter && bookingFilter !== (isCompleteForCalendar(job) ? "installed" : getInstallPlanning(job).status)) continue;
       const arr = map.get(key) || [];
       arr.push(job);
       map.set(key, arr);
@@ -855,7 +865,7 @@ export default function JobsCalendarPage() {
       });
     }
     return map;
-  }, [jobs]);
+  }, [jobs, bookingFilter, getInstallPlanning]);
 
   const weeks = useMemo(() => {
     const monthStart = startOfMonth(monthCursor);
@@ -883,7 +893,7 @@ export default function JobsCalendarPage() {
         const date = addDays(cursor, idx);
         const key = dateKeyLocal(date);
         const dayJobs = jobsByDay.get(key) || [];
-        const dayPlaceholders = placeholdersByDay.get(key) || [];
+        const dayPlaceholders = bookingFilter ? [] : placeholdersByDay.get(key) || [];
         const items = [
           ...dayJobs.map((job) => ({
             type: "job" as const,
@@ -925,7 +935,7 @@ export default function JobsCalendarPage() {
     }
 
     return rows;
-  }, [jobsByDay, monthCursor, placeholdersByDay, range]);
+  }, [jobsByDay, monthCursor, placeholdersByDay, range, bookingFilter]);
 
   const [forecasts, setForecasts] = useState<CalendarWeather | null>(null);
   const [selectedWeatherDay, setSelectedWeatherDay] = useState<string | null>(null);
@@ -1084,6 +1094,7 @@ export default function JobsCalendarPage() {
             </button>
           </div>
         </div>
+        <BookingFilter value={bookingFilter} onChange={setBookingFilter}/>
       </div>
 
       <div className="px-4 py-4">
@@ -1201,20 +1212,20 @@ export default function JobsCalendarPage() {
                             const job = item.job;
                             const meta = getInstallPlanning(job);
                             const isInstalled = isCompleteForCalendar(job);
-                            const isPencilled = meta.status === "pencilled";
+                            const displayStatus = isInstalled ? "installed" : meta.status;
                             const scopeBadge = installScopeBadge(meta.scope);
                             const installTime = job.splitVisit ? "" : timeFromDatetimeLocal(job.installation?.installDate);
-                            const statusLabel = job.splitVisit ? `${job.splitVisit.percent}% · ${job.splitVisit.state === "completed" ? "Work recorded" : "Planned"}` : isInstalled ? calendarStatusLabel(job) : isPencilled ? "Pencilled" : "Confirmed";
+                            const statusLabel = !isInstalled ? undefined : job.splitVisit ? "Work recorded" : calendarStatusLabel(job);
                             const csBadge = checksheetBadge(job);
                             const phone = customerPhone(job);
                             return (
-                              <div key={`${job._id}:${job.splitVisit?.id || "job"}`} data-split-visit={job.splitVisit && job.splitVisit.count !== 1 ? "true" : undefined} className={`group w-full rounded-xl border p-2 shadow-sm transition-colors border-l-4 ${job.splitVisit && job.splitVisit.count !== 1 ? "border-blue-200 bg-blue-50 hover:bg-blue-100/70" : isInstalled ? "border-emerald-200 bg-emerald-50/70 hover:bg-emerald-50" : "border-gray-200 bg-white hover:border-gray-300 hover:bg-gray-50/70"} ${job.splitVisit && job.splitVisit.count !== 1 ? "border-l-blue-500" : isPencilled ? "border-l-amber-500" : "border-l-emerald-500"}`}>
+                              <div key={`${job._id}:${job.splitVisit?.id || "job"}`} data-split-visit={job.splitVisit && job.splitVisit.count !== 1 ? "true" : undefined} className={`group w-full rounded-xl border p-2 shadow-sm transition-colors border-l-4 ${cards[displayStatus]}`}>
                                 <button onClick={() => openJobSheet(job)} className="w-full text-left">
                                   <div className="mb-1 flex items-start justify-between gap-2">
                                     <div className="min-w-0 text-[15px] leading-5 font-semibold text-gray-900 line-clamp-2">
                                       {job.client?.contactDetails?.name || "Unknown customer"}
                                     </div>
-                                    <div className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide ${scopeBadge.className}`} title={scopeBadge.label}>
+                                    <div className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide bg-white/80 border-gray-200 text-gray-600`} title={scopeBadge.label}>
                                       <span className={`h-1.5 w-1.5 rounded-full ${scopeBadge.dotClassName}`} />
                                       {scopeBadge.shortLabel}
                                     </div>
@@ -1231,12 +1242,12 @@ export default function JobsCalendarPage() {
                                   )}
 
                                   <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-gray-500">
-                                    {job.splitVisit && job.splitVisit.count !== 1 && <span className="rounded-full border border-blue-200 bg-blue-100 px-1.5 py-0.5 font-black text-blue-800">Split job</span>}
+                                    {job.splitVisit && job.splitVisit.count !== 1 && <span className="rounded-full border border-slate-300 bg-white px-1.5 py-0.5 font-black text-slate-700">Split job · {job.splitVisit.percent}%</span>}
                                     {installTime && <span>{installTime}</span>}
                                     {installTime && <span className="text-gray-300">/</span>}
-                                    <span className={isInstalled ? "font-black text-emerald-700" : ""}>{statusLabel}</span>
+                                    <BookingBadge status={displayStatus} label={statusLabel}/>
                                     <span className="text-gray-300">/</span>
-                                    <span title={csBadge.title} className={`rounded-full border px-1.5 py-0.5 font-black ${csBadge.className}`}>{csBadge.label}</span>
+                                    <span title={csBadge.title} className={`rounded-full border px-1.5 py-0.5 font-black bg-white/80 border-gray-200 text-gray-600`}>{csBadge.label}</span>
                                   </div>
 
                                   <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] font-semibold text-gray-800">
@@ -1389,12 +1400,20 @@ export default function JobsCalendarPage() {
               onSaved={(split) => {
                 const cards = calendarVisits(calendarSource(selectedJob), split);
                 updateJob(selectedJob._id, cards);
-                setSelectedJob(cards.find(card => card.splitVisit?.id === selectedJob.splitVisit?.id) || cards[0]);
+                setPlanningDraft(null);
+                const next = cards.find(card => card.splitVisit?.id === selectedJob.splitVisit?.id && card.splitVisit?.state === "planned" && card.installation?.installDate)
+                  || cards.find(card => card.splitVisit?.state === "planned" && card.installation?.installDate) || cards[0];
+                setSelectedJob(next);
+                setInstallDate(toDatetimeLocal(next.installation?.installDate));
               }} />
+            {canEditPlanning && <>
+              {selectedJob.splitVisit && <p className="text-sm font-semibold">Editing {selectedJob.splitVisit.percent}% visit · {calendarDay(selectedJob.installation?.installDate)}</p>}
+              <Confirmation booking={bookingFor(getInstallPlanning(selectedJob), selectedJob.installation?.installDate, selectedJob.splitVisit?.bookingId ?? selectedJob.splitVisit?.id)}/>
+            </>}
             {canEditPlanning ? <InstallPlanningForm
               hideDate={!!selectedJob.installationSplit}
               installDate={installDate}
-              onInstallDateChange={setInstallDate}
+              onInstallDateChange={value => { if (value !== installDate) setInstallStatus("pencilled"); setInstallDate(value); }}
               saving={saving}
               canCreateInvite={!!installDate}
               hasInstallDate={!!selectedJob?.installation?.installDate}

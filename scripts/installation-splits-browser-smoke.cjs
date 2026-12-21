@@ -167,10 +167,17 @@ const base =
       await page.getByRole("button",{name:"Save",exact:true}).click();
       await page.getByRole("heading",{name:"Installation planning",exact:true}).waitFor({state:"detached"});
       assert.equal(split.visits[1].date,"2026-11-10");
-      await page.getByText("40% · Planned", { exact: true }).waitFor();
-      const splitCard = page.locator('[data-split-visit="true"]').first();
-      assert((await splitCard.getAttribute("class")).includes("bg-blue-50"));
-      await splitCard.getByText("Split job", { exact: true }).waitFor();
+      await page.getByText("Split job · 40%", { exact: true }).waitFor();
+      const splitCard = page.locator('[data-split-visit="true"]').filter({hasText:"Split job · 40%"});
+      const completedCard = page.locator('[data-split-visit="true"]').filter({hasText:"Split job · 60%"});
+      assert((await completedCard.getAttribute("class")).includes("bg-emerald-100"));
+      assert((await splitCard.getAttribute("class")).includes("bg-amber-50"));
+      await splitCard.getByText("Split job · 40%", { exact: true }).waitFor();
+      await page.getByRole("button", {name:"Filter by Pencilled"}).click();
+      assert.equal(await completedCard.count(), 0);
+      await splitCard.waitFor();
+      await page.getByRole("button", {name:"All installations"}).click();
+      await completedCard.waitFor();
       assert.equal(split.visits[0].percent, 60);
       await page.goto(base + "/jobs/reports");
       const run = page.getByRole("button", {
@@ -216,7 +223,7 @@ const base =
       await page.goto(base + "/jobs/calendar");
       await page
         .getByRole("button")
-        .filter({ hasText: "40% · Planned" })
+        .filter({ hasText: "Split job · 40%" })
         .click();
       await page.getByRole("button",{name:"Edit visits",exact:true}).click();
       await page.getByRole("button",{name:"Clear visit 2 date",exact:true}).click();
@@ -238,15 +245,15 @@ const base =
       // The standard job card still links to the job. Manage visits from a calendar card here.
       assert(await page.locator('a[href*="/jobs/'+job._id+'"]').count());
       await page.goto(base+"/jobs/calendar");
-      await page.getByRole("button").filter({hasText:"20% · Planned"}).first().click();
+      await page.getByRole("button").filter({hasText:"Split job · 20%"}).first().click();
       await page.getByRole("button",{name:"Edit visits",exact:true}).click();
       await page.getByLabel("Visit 2 date").fill("2026-11-12");
       await page.getByRole("button",{name:"Save visits",exact:true}).click();
       await page.getByRole("button",{name:"Edit visits",exact:true}).waitFor();
       await page.getByRole("button",{name:"×",exact:true}).click();
       await page.goto(base+"/jobs/calendar");
-      await page.getByText("20% · Planned",{exact:true}).first().waitFor();
-      await page.getByRole("button").filter({hasText:"20% · Planned"}).first().click();
+      await page.getByText("Split job · 20%",{exact:true}).first().waitFor();
+      await page.getByRole("button").filter({hasText:"Split job · 20%"}).first().click();
       await page.getByRole("button",{name:"Edit visits",exact:true}).click();
       await page.screenshot({path:`/tmp/compact-visit-editor-${width}.png`});
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth),false);

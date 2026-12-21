@@ -12,6 +12,7 @@ export type Settings = {
 export type Job = SourceJob & {
   installerChecksheet?: SourceJob["installerChecksheet"] & { ceilingInstall_bagsInstalled?: number | null };
   notes?: string | null;
+  planning?: import("../booking").Planning;
   bookingStatus?: InstallBookingStatus;
   updatedAt?: string | null;
   createdAt?: string | null;
