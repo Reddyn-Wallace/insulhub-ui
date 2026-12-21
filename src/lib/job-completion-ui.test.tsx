@@ -44,7 +44,7 @@ it("saves N/A on ticking the council exception and enables the completion pack w
   fireEvent.click(await screen.findByRole("checkbox", { name: /Council paperwork not required/ }));
   expect(screen.getByText("Feedback call")).toBeTruthy();
   expect(screen.getByText("Available after installation")).toBeTruthy();
-  expect(screen.queryByText("Log call")).toBeNull();
+  expect(screen.queryByText("Record call")).toBeNull();
   await waitFor(() => expect(state.job.council.consentNumber).toBe("N/A"));
   await waitFor(() => expect(state.planning.councilApprovalNA).toBe(true));
   expect(await screen.findByRole("button", { name: "Send completion pack" })).toBeTruthy();
@@ -139,16 +139,23 @@ it.each([
   state.job.client.contactDetails.email = "customer@example.com";
   vi.stubGlobal("localStorage", { getItem: (key: string) => key === "me" ? '{"firstname":"Olivia"}' : key === "token" ? "test" : null });
   render(<JobPage />);
-  fireEvent.click(await screen.findByText("Log call"));
+  fireEvent.click(await screen.findByText("Record call"));
   fireEvent.change(screen.getByLabelText("Customer feedback"), { target: { value: "Great cleanup" } });
-  fireEvent.click(screen.getByText("Mark as called"));
-  const summary = await screen.findByText("✓ Called");
-  const details = summary.closest("details");
-  expect(details?.open).toBe(false);
-  fireEvent.click(summary);
-  expect(details?.open).toBe(true);
-  expect(details?.textContent).toContain("Great cleanup");
+  fireEvent.click(screen.getByText("Save feedback"));
+  expect(await screen.findByText("✓ Done")).toBeTruthy();
+  expect(screen.getByText("Great cleanup").closest("details")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Record call" })).toBeNull();
   expect(state.job.notes).toContain("Feedback call: Spoke to customer - Olivia · Great cleanup");
   expect(state.job.stage).toBe(stage);
   expect(await screen.findByText("Send review request")).toBeTruthy();
+});
+
+it("allows completion with no feedback even when the call form is open", async () => {
+  state.job.installation.installStatus = "INSTALLED_AS_QUOTED";
+  state.job.finalInvoice = { _id: "invoice", xeroInvoiceNumber: "INV-123" };
+  state.job.certificateSentAt = "2026-08-03";
+  render(<JobPage />);
+  fireEvent.click(await screen.findByText("Record call"));
+  expect(screen.getByText("Save feedback")).toHaveProperty("disabled", true);
+  expect(screen.getByRole("button", { name: "Mark completed" })).toHaveProperty("disabled", false);
 });
