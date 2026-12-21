@@ -10,7 +10,7 @@ import { INSTALL_META_START, INSTALL_META_END, stripInstallMeta } from "@/lib/jo
 import {displayFollowupNotes} from '@/lib/dead-followups/note-display';
 
 import { invalidateCalendarPlanning } from "@/lib/calendar/cache";
-import { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import { Fragment, useEffect, useState, useCallback, useMemo, useRef } from "react";
 import GmailHistory from "@/components/GmailHistory";
 import { useRouter, useParams, useSearchParams } from "next/navigation";
 import { gql } from "@/lib/graphql";
@@ -2583,7 +2583,8 @@ export default function JobDetailPage() {
                         : "bg-slate-100 text-slate-700";
 
                   return (
-                    <div key={item.title} className="border border-gray-100 rounded-lg px-2.5 py-2">
+                    <Fragment key={item.title}>
+                    <div className="border border-gray-100 rounded-lg px-2.5 py-2">
                       <div className="flex items-start gap-2">
                         <div className={`shrink-0 w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center ${stepTone}`}>
                           {index + 1}
@@ -2819,27 +2820,26 @@ export default function JobDetailPage() {
                           ) : null}
                         </div>
                       </div>
-                      {isInstallStatusStep && (
-                        <div className="mt-2 border-t border-gray-100 pt-1">
-                          <FeedbackCall key={job._id} installed={installIsInstalled} notes={job.notes} phone={phone} saving={saving}
-                            onSave={async (feedback) => {
-                              setSaving(true);
-                              try {
-                                const notes = await recordCall(job._id, job.notes, feedback);
-                                setJob(current => current?._id === job._id ? { ...current, notes } : current);
-                              } finally {
-                                setSaving(false);
-                              }
-                            }}
-                          >
-                            <JobEmailComposer jobId={job._id} email={c?.email?.trim() || ""} contactName={contactName}
-                              templates={[]} onRecorded={message => recordCrmCommunication("email", message)}
-                              review={{ status: reviewRequest?.status, sentAt: reviewRequest?.sentAt,
-                                loading: loadingCampaignCommunications, error: !!communicationHistoryError }} />
-                          </FeedbackCall>
-                        </div>
-                      )}
                     </div>
+                    {isInstallStatusStep && (
+                      <FeedbackCall key={job._id} installed={installIsInstalled} notes={job.notes} saving={saving}
+                        onSave={async (feedback) => {
+                          setSaving(true);
+                          try {
+                            const notes = await recordCall(job._id, job.notes, feedback);
+                            setJob(current => current?._id === job._id ? { ...current, notes } : current);
+                          } finally {
+                            setSaving(false);
+                          }
+                        }}
+                      >
+                        <JobEmailComposer jobId={job._id} email={c?.email?.trim() || ""} contactName={contactName}
+                          templates={[]} onRecorded={message => recordCrmCommunication("email", message)}
+                          review={{ status: reviewRequest?.status, sentAt: reviewRequest?.sentAt,
+                            loading: loadingCampaignCommunications, error: !!communicationHistoryError }} />
+                      </FeedbackCall>
+                    )}
+                    </Fragment>
                   );
                 })}
               </div>
